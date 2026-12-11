@@ -1,0 +1,183 @@
+import { apiClient } from '../services/apiClient';
+import { db, ESTADO_COLA, TIPO_OPERACION } from './db';
+
+export function generarUUIDv4() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function esErrorDeRed(error) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  return !error?.response;
+}
+
+function extraerMensajeErrorAPI(error) {
+  const data = error?.response?.data;
+  if (typeof data?.detail === 'string') return data.detail;
+  if (data && typeof data === 'object') {
+    return Object.entries(data)
+      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+      .join(' · ');
+  }
+  return error?.message || 'Error desconocido al sincronizar.';
+}
+
+/**
+ * Encola una operación en IndexedDB con su client_uuid v4.
+ * Si hay conexión, intenta despachar inmediatamente; si no hay red,
+ * queda persistida para enviarse automáticamente al reconectar.
+ */
+export async function encolarYIntentarSincronizar({
+  tipo,
+  obraId,
+  resumen,
+  payload,
+  fotoBlob = null,
+  fotoNombre = null,
+}) {
+  const clientUuid = payload.client_uuid || generarUUIDv4();
+  const payloadConUuid = {
+    ...payload,
+    ...(tipo !== TIPO_OPERACION.HORAS_TRABAJADAS ? { client_uuid: clientUuid } : {}),
+  };
+
+  const idRegistro = await db.syncQueue.add({
+    client_uuid: clientUuid,
+    tipo,
+    obra_id: Number(obraId),
+    resumen,
+    payload: payloadConUuid,
+    fotoBlob,
+    fotoNombre,
+    estado: ESTADO_COLA.PENDIENTE,
+    intentos: 0,
+    ultimo_error: '',
+    creado_en: new Date().toISOString(),
+  });
+
+  if (typeof navigator !== 'undefined' && navigator.onLine) {
+    const resultado = await procesarColaSincronizacion();
+    const siguePendiente = await db.syncQueue.get(idRegistro);
+    if (!siguePendiente) {
+      return { sincronizado: true, client_uuid: clientUuid, resultado };
+    }
+    if (siguePendiente.estado === ESTADO_COLA.ERROR) {
+      throw new Error(siguePendiente.ultimo_error || 'El servidor rechazó el registro.');
+    }
+  }
+
+  return { sincronizado: false, client_uuid: clientUuid };
+}
+
+let sincronizacionEnCurso = null;
+
+/**
+ * Procesa en orden FIFO todas las operaciones pendientes en IndexedDB.
+ */
+export async function procesarColaSincronizacion() {
+  if (sincronizacionEnCurso) return sincronizacionEnCurso;
+
+  sincronizacionEnCurso = (async () => {
+    const resumen = { enviados: 0, pendientes: 0, errores: 0 };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      resumen.pendientes = await db.syncQueue.where('estado').equals(ESTADO_COLA.PENDIENTE).count();
+      return resumen;
+    }
+
+    const pendientes = await db.syncQueue
+      .where('estado')
+      .anyOf([ESTADO_COLA.PENDIENTE, ESTADO_COLA.SINCRONIZANDO])
+      .sortBy('id');
+
+    for (const item of pendientes) {
+      try {
+        await db.syncQueue.update(item.id, {
+          estado: ESTADO_COLA.SINCRONIZANDO,
+          intentos: (item.intentos || 0) + 1,
+        });
+
+        if (item.tipo === TIPO_OPERACION.EGRESO_MATERIAL) {
+          await apiClient.post('logistica/cardex/', item.payload);
+        } else if (item.tipo === TIPO_OPERACION.HORAS_TRABAJADAS) {
+          await apiClient.post('obras/horas-trabajadas/', item.payload);
+        } else if (item.tipo === TIPO_OPERACION.HOJA_SERVICIO) {
+          let rutaFotografia = item.payload.ruta_fotografia || null;
+
+          if (item.fotoBlob && !rutaFotografia) {
+            const formData = new FormData();
+            formData.append('foto', item.fotoBlob, item.fotoNombre || `evidencia-${item.client_uuid}.jpg`);
+            const uploadResp = await apiClient.post('obras/hojas-servicio/evidencia/', formData, {
+              timeout: 45000,
+            });
+            rutaFotografia = uploadResp.data?.url || null;
+          }
+
+          const bodyHoja = {
+            ...item.payload,
+            ruta_fotografia: rutaFotografia,
+          };
+
+          await apiClient.post('obras/hojas-servicio/', bodyHoja);
+        }
+
+        // Eliminamos de la cola una vez confirmado (201 Created o 200 OK idempotente)
+        await db.syncQueue.delete(item.id);
+        resumen.enviados += 1;
+      } catch (err) {
+        if (esErrorDeRed(err)) {
+          await db.syncQueue.update(item.id, {
+            estado: ESTADO_COLA.PENDIENTE,
+            ultimo_error: 'Sin conexión a internet. Reintentará automáticamente.',
+          });
+          resumen.pendientes += 1;
+          break; // Detener el bucle hasta que vuelva la red
+        } else {
+          await db.syncQueue.update(item.id, {
+            estado: ESTADO_COLA.ERROR,
+            ultimo_error: extraerMensajeErrorAPI(err),
+          });
+          resumen.errores += 1;
+        }
+      }
+    }
+
+    return resumen;
+  })().finally(() => {
+    sincronizacionEnCurso = null;
+  });
+
+  return sincronizacionEnCurso;
+}
+
+export async function reintentarErroresCola() {
+  const conError = await db.syncQueue.where('estado').equals(ESTADO_COLA.ERROR).toArray();
+  for (const item of conError) {
+    await db.syncQueue.update(item.id, { estado: ESTADO_COLA.PENDIENTE, ultimo_error: '' });
+  }
+  return procesarColaSincronizacion();
+}
+
+export async function guardarCatalogosOffline({ obras, articulos }) {
+  if (Array.isArray(obras)) {
+    await db.obrasCache.clear();
+    await db.obrasCache.bulkPut(obras);
+  }
+  if (Array.isArray(articulos)) {
+    await db.articulosCache.clear();
+    await db.articulosCache.bulkPut(articulos);
+  }
+}
+
+export async function leerCatalogosOffline() {
+  const [obras, articulos] = await Promise.all([
+    db.obrasCache.toArray(),
+    db.articulosCache.toArray(),
+  ]);
+  return { obras, articulos };
+}

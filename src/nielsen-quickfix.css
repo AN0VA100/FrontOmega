@@ -1,0 +1,66 @@
+/*
+  Proyecto Omega — Ajustes UX rápidos basados en una revisión heurística
+  de Nielsen (01-12-2026). Este archivo NO cambia lógica ni API.
+  Cargar después de styles.css y react-overrides.css.
+*/
+
+/* H4 Consistencia: escala legible y tonos de texto uniformes */
+:root {
+  --muted: #526b82;
+}
+body { font-size: 14px; line-height: 1.5; }
+.helper, .card-sub, .page-description { font-size: 13px; color: #526b82; line-height: 1.6; }
+.form-field > label { font-size: 13px; font-weight: 700; color: #354e66; }
+.data-table { font-size: 13px; }
+.data-table th { font-size: 11px; color: #4b6075; }
+.data-table td strong { font-size: 13px; }
+.data-table td small { color: #526b82; }
+.metric-meta, .metric-top { color: #526b82; }
+
+/* H7 Eficiencia y accesibilidad: zonas de interacción legibles */
+.btn { min-height: 42px; }
+.btn.sm { min-height: 38px; }
+.btn.tiny { min-height: 36px; font-size: 12px; padding: 7px 11px; }
+.nav-item { min-height: 44px; }
+
+/* H1/H9 Estado del sistema: diferenciar mensajes de resultado */
+.success-banner, .error-banner, .test-banner, .real-only-note {
+  border-left-width: 4px;
+  line-height: 1.55;
+}
+button:disabled, .btn:disabled { opacity: .65; cursor: not-allowed; transform: none !important; }
+
+/* H3 Control y libertad: foco claro para navegación con teclado */
+:where(button, a, input, select, textarea, [role="button"]):focus-visible {
+  outline: 3px solid #155fcb;
+  outline-offset: 3px;
+}
+.data-table tr:focus-within td { background: #f3f8ff; }
+.form-control::placeholder { color: #657b8f; opacity: 1; }
+
+/* H8 Diseño minimalista: tablas desplazables sin recortes */
+.table-wrap, .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.card { min-width: 0; }
+
+/* Estructura adaptable para formularios extensos */
+@media (max-width: 720px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .form-grid .full { grid-column: 1; }
+  .content { padding: 16px 12px 30px; }
+  .card { padding: 16px; }
+  .page-title { font-size: 24px; }
+  .top-actions, .page-actions { flex-wrap: wrap; }
+}
+
+/* Respetar preferencia del usuario por movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

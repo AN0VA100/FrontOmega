@@ -1,0 +1,64 @@
+/* Fase 6B: simplificación del módulo comercial, sin alterar sus datos. */
+.omega-cf .page-head { margin-bottom: 18px; }
+.omega-cf-tabs {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid #d9e4ec;
+  border-radius: 14px;
+  background: #f6f9fc;
+  margin-bottom: 16px;
+}
+.omega-cf-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 10px;
+  padding: 12px 18px;
+  color: #344b60;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+}
+.omega-cf-tab:hover { background: #e9f1f8; }
+.omega-cf-tab.activo {
+  color: #0a507b;
+  background: #fff;
+  border-color: #c9dbe9;
+  box-shadow: 0 1px 4px rgba(33, 65, 91, .07);
+}
+.omega-cf-tab:focus-visible { outline: 3px solid #387db6; outline-offset: 2px; }
+.omega-cf-tab-numero {
+  color: #465f74;
+  background: #e6eef5;
+  font-size: 12px;
+  line-height: 1;
+  border-radius: 999px;
+  padding: 5px 8px;
+}
+.omega-cf-filtros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.omega-cf-filtros .form-field { margin: 0; }
+.omega-cf-intro { margin: 10px 0 16px; }
+.omega-cf-main-card { margin-top: 16px; }
+.omega-cf-cotizador { margin-top: 16px; }
+.omega-cf .fin-seccion { margin-top: 4px; padding-top: 0; border-top: 0; }
+.omega-cf .error-banner, .omega-cf .success-banner { margin-bottom: 12px; }
+@media (max-width: 700px) {
+  .omega-cf-tabs { display: grid; grid-template-columns: 1fr; }
+  .omega-cf-tab { justify-content: space-between; width: 100%; }
+  .omega-cf-filtros { grid-template-columns: 1fr; }
+  .omega-cf .page-heading { gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+  .omega-cf .page-heading .btn { min-height: 44px; }
+}

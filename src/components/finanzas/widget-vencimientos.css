@@ -1,0 +1,25 @@
+.omega-due { margin: 22px 0; padding: 20px; }
+.omega-due-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.omega-due-heading h3 { margin: 0 0 5px; font-size: 1.1rem; color: #17334c; }
+.omega-due-heading .helper { margin: 0; }
+.omega-due-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.omega-due-controls label { font-size: .82rem; color: #4f6373; }
+.omega-due-controls select { width: auto; min-width: 78px; max-width: 110px; }
+.omega-due-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.omega-due-group { border: 1px solid #d8e3eb; border-radius: 12px; padding: 14px; min-width: 0; }
+.omega-due-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.omega-due-head h4 { margin: 0; color: #14334e; font-size: .95rem; }
+.omega-due-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0; font-size: .8rem; color: #3b5265; }
+.omega-due-scroll { overflow-x: auto; }
+.omega-due-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .78rem; min-width: 510px; }
+.omega-due-table th, .omega-due-table td { border-bottom: 1px solid #e5ebef; padding: 9px 5px; vertical-align: top; }
+.omega-due-table th { background: #f3f7fa; color: #456073; font-size: .72rem; }
+.omega-due-table .omega-due-money { text-align: right; white-space: nowrap; font-weight: 600; }
+.omega-due-status { display: inline-block; border-radius: 14px; padding: 4px 8px; white-space: nowrap; font-weight: 600; }
+.omega-due-vencido { color: #9c1b1e; background: #ffe8e7; }
+.omega-due-hoy { color: #815000; background: #fff2d1; }
+.omega-due-proximo { color: #176142; background: #e1f6e9; }
+.omega-due-date { color: #506678; font-size: .77rem; }
+.omega-due-warning { padding: 10px; border-radius: 7px; background: #fff2d5; color: #6e4c10; font-size: .84rem; }
+.omega-due-error { padding: 10px; border-radius: 7px; background: #fff0ef; color: #99221c; }
+@media (max-width: 1000px) { .omega-due-columns { grid-template-columns: 1fr; } }

@@ -1,0 +1,28 @@
+.cot-root{display:grid;gap:1.1rem;color:inherit}
+.cot-header h2,.cot-root h3{margin:0 0 .5rem}
+.cot-header p{margin:.2rem 0}
+.cot-columns{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:1rem;align-items:start}
+.cot-main,.cot-panel,.cot-approve{border:1px solid #b8c5d1;border-radius:12px;padding:1rem;background:var(--surface,#fff);color:var(--text,#1d2a35)}
+.cot-scroll{overflow-x:auto}
+.cot-root table{width:100%;border-collapse:collapse;min-width:550px}
+.cot-root th,.cot-root td{padding:.6rem;border-bottom:1px solid #ccd3da;text-align:left;font-size:.9rem}
+.cot-form{display:grid;gap:.85rem;margin-top:1rem}
+.cot-form label{display:grid;gap:.3rem;font-weight:600;font-size:.9rem}
+.cot-form input,.cot-form select{min-height:44px;width:100%;border:1px solid #8595a5;border-radius:7px;padding:.55rem;color:inherit;background:var(--surface,#fff)}
+.cot-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.65rem}
+.cot-root button{min-height:42px;padding:.45rem .7rem;cursor:pointer;border-radius:8px;border:1px solid #45617a;background:transparent;color:inherit}
+.cot-root .cot-primary{background:#124d7a;color:#fff;border-color:#124d7a;font-weight:700}
+.cot-root button:disabled{opacity:.55;cursor:not-allowed}
+.cot-root button:focus-visible,.cot-root input:focus-visible,.cot-root select:focus-visible{outline:3px solid #63a6fa;outline-offset:2px}
+.cot-panel dl{display:grid;grid-template-columns:1fr auto;gap:.6rem .5rem}
+.cot-panel dd{margin:0;text-align:right;font-weight:700}
+.cot-panel dt{color:inherit;opacity:.8}
+.cot-semaforo{border-radius:7px;padding:.65rem;font-weight:700;border:1px solid transparent}
+.cot-rojo{background:#fee2e2;color:#8a1f1f;border-color:#e89292}
+.cot-amarillo{background:#fef3c7;color:#774900;border-color:#e1bc4f}
+.cot-verde{background:#dcfce7;color:#155e35;border-color:#69c89a}
+.cot-error,.cot-success{padding:.75rem;border-radius:8px}
+.cot-error{background:#fee2e2;color:#7f1d1d}
+.cot-success{background:#dcfce7;color:#166534}
+@media(max-width:950px){.cot-columns{grid-template-columns:1fr}}
+@media(max-width:520px){.cot-main,.cot-panel,.cot-approve{padding:.7rem}}

@@ -1,0 +1,30 @@
+.rent-root{border:1px solid #d6e1e9;background:#fff;padding:22px;border-radius:18px;margin-top:18px;color:#1c3148}
+.rent-header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.rent-header h3,.rent-root h4{margin:0 0 8px;color:#153750}
+.rent-muted{font-size:13px;color:#536776;line-height:1.5}
+.rent-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0 23px}
+.rent-kpis>div{background:#f2f7fb;padding:16px;border-radius:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.rent-kpis small{font-size:12px;color:#506a7b}
+.rent-kpis strong{font-size:20px;overflow-wrap:anywhere}
+.rent-scroll{overflow-x:auto}
+.rent-table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 20px}
+.rent-table th,.rent-table td{padding:11px 10px;border-bottom:1px solid #dce5ea;text-align:left;vertical-align:top}
+.rent-table th{font-weight:700;color:#355168;background:#f6f9fb}
+.rent-negative{color:#ad2222;font-weight:700}
+.rent-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:18px 0}
+.rent-subpanel{border:1px solid #dbe4eb;border-radius:12px;padding:15px;min-width:0}
+.rent-subpanel p{line-height:1.5}
+.rent-notice,.rent-alert,.rent-error,.rent-ok{border-radius:9px;padding:12px 14px;margin:10px 0;font-size:14px;line-height:1.45}
+.rent-notice{background:#fff6dc;color:#754a04}
+.rent-alert,.rent-error{background:#ffe3e3;color:#842021}
+.rent-ok{background:#ddfae8;color:#165b36}
+.rent-form{display:grid;gap:12px}
+.rent-form label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.rent-form input,.rent-form select{width:100%;border:1px solid #adbec9;border-radius:8px;padding:10px 12px;font:inherit;min-height:42px;background:white}
+.rent-form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rent-btn,.rent-actions button{border:1px solid #9cb8cd;border-radius:9px;background:white;color:#133e59;padding:10px 14px;cursor:pointer;font:inherit}
+.rent-primary{background:#174f79;border-color:#174f79;color:white;font-weight:700}
+.rent-btn:disabled,.rent-actions button:disabled{opacity:.55;cursor:not-allowed}
+.rent-actions{display:flex;flex-wrap:wrap;gap:6px}
+@media(max-width:980px){.rent-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rent-two{grid-template-columns:1fr}}
+@media(max-width:540px){.rent-root{padding:14px}.rent-form-row,.rent-kpis{grid-template-columns:1fr}.rent-table{min-width:550px}}

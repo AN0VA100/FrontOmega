@@ -1,0 +1,13 @@
+/* Usuarios y permisos: formulario integrado y tablas navegables en celulares. */
+.omega-usuario-form { margin:16px 0 20px; max-width:960px; }
+.omega-usuario-form .page-heading { margin-bottom:12px; }
+.omega-usuario-form .form-grid { margin-bottom:14px; }
+.omega-usuario-form .modal-footer { margin-top:18px; }
+.omega-usuarios-tabla { width:100%; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+.omega-usuarios-tabla .data-table { min-width:660px; }
+@media (max-width:760px) {
+  .omega-usuario-form .form-grid { grid-template-columns:1fr; }
+  .omega-usuario-form .modal-footer { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .omega-usuario-form .modal-footer .btn { min-width:0; white-space:normal; }
+  .omega-usuario-form { max-width:100%; }
+}

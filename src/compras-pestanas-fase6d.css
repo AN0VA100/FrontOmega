@@ -1,0 +1,14 @@
+/* Omega - navegacion simple para Compras, sin modificar la logica de negocio */
+.omega-compras-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:8px;margin:0 0 16px;background:#f6f9fc;border:1px solid #d8e3ec;border-radius:14px}
+.omega-compras-tab{border:1px solid transparent;border-radius:10px;padding:11px 17px;background:transparent;color:#345169;font-size:13px;font-weight:750;cursor:pointer;min-height:42px}
+.omega-compras-tab[aria-selected="true"]{background:#fff;color:#075a8b;border-color:#d1dfe9;box-shadow:0 2px 5px rgba(12,48,77,.07)}
+.omega-compras-tab:focus-visible{outline:3px solid #5fa8f5;outline-offset:2px}
+.omega-compras-seccion-acciones{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.omega-compras-seccion-acciones h3{margin:0}
+.omega-compras-acciones{display:flex;gap:8px;flex-wrap:wrap}
+.omega-compras-busqueda{width:min(420px,100%);margin:10px 0 17px}
+.omega-compras-descripcion{color:#607588;font-size:13px;line-height:1.55;margin:2px 0 16px}
+@media(max-width:620px){.omega-compras-tab{flex:1 1 auto;padding:10px 9px}.omega-compras-seccion-acciones{align-items:stretch}.omega-compras-acciones{width:100%}.omega-compras-acciones .btn{flex:1 1 auto}.omega-compras-busqueda{width:100%}}
+
+.omega-pagos-compras .opc-buscar-documento{margin:8px 0 12px}
+.omega-pagos-compras .opc-historial-toggle{margin:18px 0 10px;font-weight:750}

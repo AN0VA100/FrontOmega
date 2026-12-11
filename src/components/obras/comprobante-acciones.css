@@ -1,0 +1,9 @@
+.comp-input {display:grid;gap:8px;margin:10px 0;color:#213b50}
+.comp-input input[type=file],.comp-action-label input[type=file]{max-width:100%;font:inherit}
+.comp-input small,.comp-muted{font-size:12px;color:#64748b}
+.comp-file{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;overflow-wrap:anywhere}
+.comp-file button,.comp-action{border:1px solid #a5bdcc;border-radius:9px;background:#fff;color:#16486c;font:inherit;cursor:pointer;padding:8px 11px;min-height:40px}
+.comp-actions{display:grid;gap:8px;min-width:150px}
+.comp-action-label{font-size:13px;display:grid;gap:5px;cursor:pointer;font-weight:600}
+.comp-error{color:#a22b2b;font-size:13px;margin:3px 0}
+.comp-action:disabled{opacity:.5;cursor:wait}

@@ -1,0 +1,45 @@
+.omega-pagos-compras{margin:24px 0;padding:20px;background:#fff;border:1px solid #d9e2ea;border-radius:14px;color:#123049}
+.omega-pagos-compras *{box-sizing:border-box}
+.opc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.opc-top h3{margin:0 0 5px;font-size:1.15rem}
+.opc-top p{margin:0 0 14px;color:#526579;font-size:.9rem}
+.omega-pagos-compras label{display:flex;flex-direction:column;gap:5px;font-size:.86rem;font-weight:600;color:#273f55}
+.omega-pagos-compras input,.omega-pagos-compras select{width:100%;border:1px solid #bccbd7;border-radius:8px;padding:11px;min-height:42px;font:inherit;background:white;color:#19374d}
+.opc-btn{background:white;border:1px solid #b5c6d0;border-radius:9px;padding:9px 13px;cursor:pointer;margin:2px 4px 2px 0;font:inherit;color:#183e58}
+.opc-primary{background:#16547d;color:white;border-color:#16547d;font-weight:650}
+.opc-btn:disabled{opacity:.5;cursor:not-allowed}
+.opc-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:15px 0}
+.opc-kpis>div{background:#f0f5fa;padding:12px;border-radius:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.opc-kpis small{color:#607588}.opc-kpis strong{font-size:1.1rem;overflow-wrap:anywhere}
+.opc-form{border:1px solid #e2e9ef;padding:15px;border-radius:12px;margin:16px 0}
+.opc-form h4{margin:0 0 12px}.opc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.opc-due{display:flex;align-items:end;gap:12px;margin:10px 0}.opc-due label{max-width:250px;width:100%}
+.opc-table-wrap{overflow:auto}.opc-table{border-collapse:collapse;width:100%;font-size:.88rem}.opc-table th,.opc-table td{text-align:left;border-bottom:1px solid #e0e7ed;padding:10px 7px;vertical-align:top}
+.opc-void{min-width:200px;margin-top:8px;padding:8px;border:1px solid #e1c6c6;border-radius:8px}
+.opc-error{background:#fff0ef;color:#9c2020;padding:12px;border-radius:8px}.opc-ok{background:#e3f8eb;color:#136436;padding:12px;border-radius:8px}
+@media(max-width:760px){.omega-pagos-compras{padding:12px}.opc-top{flex-direction:column}.opc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.opc-grid{grid-template-columns:1fr}.opc-due{flex-wrap:wrap}.opc-table{min-width:560px}}
+/* Separacion del formulario de anulacion */
+.omega-pagos-compras .opc-void {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.omega-pagos-compras .opc-void label {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+
+.omega-pagos-compras .opc-void input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.omega-pagos-compras .opc-void .opc-btn {
+  margin: 0;
+}

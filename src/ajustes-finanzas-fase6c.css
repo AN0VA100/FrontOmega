@@ -1,0 +1,9 @@
+/* Ajustes visuales Fase 6C: navegación liviana y estados vacíos. */
+.omega-cf .oc-panel-empty { padding: 16px 20px; margin: 12px 0; }
+.omega-cf .oc-panel-empty .oc-heading { margin-bottom: 0; }
+.omega-cf .oc-panel-empty .oc-heading h3 { font-size: 17px; margin: 0; }
+.omega-cf .oc-panel-empty > .helper { margin: 8px 0 0; }
+.omega-cf .fin-cabecera { margin: 8px 0 12px; }
+.omega-cf .fin-cabecera .helper { margin: 0; }
+.omega-cf .fin-indicadores { margin: 12px 0 16px; }
+@media(max-width:580px) { .omega-cf .oc-panel-empty { padding: 14px; } }

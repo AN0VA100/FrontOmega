@@ -1,0 +1,7 @@
+/* Navegación de secciones de Obra. No elimina funcionalidades ni afecta datos. */
+.omega-obra-pestanas { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 6px; padding:6px; border:1px solid #dce6ef; border-radius:12px; background:#f6f9fc; }
+.omega-obra-tab { flex:1 1 130px; min-height:43px; border:1px solid transparent; border-radius:9px; background:transparent; color:#334d63; font:inherit; font-weight:700; cursor:pointer; padding:10px 12px; }
+.omega-obra-tab:hover { background:#e5eef6; }
+.omega-obra-tab.activo, .omega-obra-tab[aria-selected="true"] { background:#17577d; color:white; border-color:#17577d; }
+.omega-obra-tab:focus-visible { outline:3px solid #f0b940; outline-offset:2px; }
+.omega-ayuda-pestanas { font-size:13px; color:#53697a; margin:2px 0 12px; }

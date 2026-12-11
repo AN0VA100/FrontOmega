@@ -51,6 +51,20 @@ const dividir = (numerador, divisor) => {
 };
 const subtotal = (p) => dividir(Math.round(Number(p.cantidad) * 100) * p.costo, 100);
 
+const calcSugerido = (costoTotal, margen, imprevistos) => {
+  const margenC = Math.round(Number(margen || 0) * 100);
+  return margenC < 10000
+    ? dividir(costoTotal * (10000 + Math.round(Number(imprevistos || 0) * 100)), 10000 - margenC)
+    : 0;
+};
+
+// Costo de catálogo: último costo si > 0; si no, precio de lista vigente.
+const costoCatalogo = (a) => {
+  const ultimo = Number(a?.ultimo_costo || 0);
+  if (ultimo > 0) return Math.round(ultimo);
+  return Math.round(Number(a?.precio_lista_vigente || 0));
+};
+
 const partidaVacia = () => ({
   tipo_item: 'MATERIAL',
   articulo: '',
@@ -98,6 +112,8 @@ export default function CotizadorInteligente({
   const [presupuesto, setPresupuesto] = useState(null);
   const [idCliente, setIdCliente] = useState('');
   const [precioNeto, setPrecioNeto] = useState('0');
+  // false = el precio neto sigue en tiempo real al precio sugerido.
+  const [precioManual, setPrecioManual] = useState(false);
   const [margen, setMargen] = useState('30');
   const [imprevistos, setImprevistos] = useState('5');
   const [costoHoraTecnico, setCostoHoraTecnico] = useState('15000');
@@ -121,6 +137,15 @@ export default function CotizadorInteligente({
     setPresupuesto(p);
     setIdCliente(String(p.id_cliente));
     setPrecioNeto(String(p.precio_venta_neto ?? 0));
+    {
+      const costo = (p.detalles || []).map(desdeServidor).reduce((t, x) => t + subtotal(x), 0);
+      const sug = calcSugerido(
+        costo,
+        Number(p.margen_objetivo_porcentaje ?? 30),
+        Number(p.factor_imprevistos_porcentaje ?? 5)
+      );
+      setPrecioManual(Number(p.precio_venta_neto || 0) !== sug);
+    }
     setMargen(String(Number(p.margen_objetivo_porcentaje ?? 30)));
     setImprevistos(String(Number(p.factor_imprevistos_porcentaje ?? 5)));
     setCostoHoraTecnico(String(Number(p.costo_hora_tecnico ?? 15000)));
@@ -166,16 +191,14 @@ export default function CotizadorInteligente({
   const editable = EDITORES.includes(rol) && (!presupuesto || presupuesto.estado === 'Pendiente');
 
   const costoTotal = partidas.reduce((total, p) => total + subtotal(p), 0);
-  const precio = Number(precioNeto || 0);
+  const sugerido = calcSugerido(costoTotal, margen, imprevistos);
+  const precioAuto = sugerido <= MAX_PRECIO_NETO ? sugerido : 0;
+  const precioTexto = precioManual ? precioNeto : String(precioAuto);
+  const precio = Number(precioTexto || 0);
   const utilidad = precio - costoTotal;
   const margenReal = precio > 0 ? (utilidad / precio) * 100 : costoTotal > 0 ? -100 : 0;
   const semaforo = margenReal < 15 ? 'ROJO' : margenReal < 25 ? 'AMARILLO' : 'VERDE';
   const iva = dividir(precio * 19, 100);
-  const margenC = Math.round(Number(margen || 0) * 100);
-  const sugerido =
-    margenC < 10000
-      ? dividir(costoTotal * (10000 + Math.round(Number(imprevistos || 0) * 100)), 10000 - margenC)
-      : 0;
 
   const cambiar = (setter) => (valor) => {
     setter(valor);
@@ -201,7 +224,7 @@ export default function CotizadorInteligente({
     if (cantidad === null) return setError('La cantidad debe ser mayor a 0, con máximo 2 decimales.');
     if (costo === null) return setError('El costo unitario debe ser un entero en pesos (0 o más).');
     // El backend reemplaza un costo 0 en materiales por el último costo registrado.
-    if (esMaterial && costo === 0) costo = Number(articulo.ultimo_costo || 0);
+    if (esMaterial && costo === 0) costo = costoCatalogo(articulo);
 
     const anterior = partidas.find((p) => p.key === editandoKey);
     const nueva = {
@@ -281,12 +304,13 @@ export default function CotizadorInteligente({
   const guardar = async () => {
     if (!editable || ocupado) return;
     const cliente = parseEntero(idCliente, { min: 1 });
-    const neto = parseEntero(precioNeto, { max: MAX_PRECIO_NETO });
+    const neto = parseEntero(precioTexto, { max: MAX_PRECIO_NETO });
     const objetivo = parseDecimal(margen, { min: 0, max: 94.99 });
     const factor = parseDecimal(imprevistos, { min: 0, max: 100 });
     const costoHora = parseEntero(costoHoraTecnico, { min: 0, max: 10000000 });
     if (!cliente) return setError('Selecciona el cliente mandante.');
-    if (neto === null) return setError('Ingresa un precio de venta neto válido en pesos.');
+    if (!partidas.length) return setError('Agrega al menos un ítem al presupuesto.');
+    if (neto === null) return setError('Ingresa un precio de venta neto válido en pesos (0 o más).');
     if (costoHora === null) return setError('La tarifa por hora del técnico debe ser un entero en pesos (>= 0).');
     if (objetivo === null || factor === null) {
       return setError('Margen: de 0 a 94,99%. Imprevistos: de 0 a 100%.');
@@ -512,7 +536,7 @@ export default function CotizadorInteligente({
                       setPartida((p) => ({
                         ...p,
                         articulo: e.target.value,
-                        costo: item?.ultimo_costo != null ? String(item.ultimo_costo) : '',
+                        costo: item ? String(costoCatalogo(item)) : '',
                       }));
                     }}
                   >
@@ -616,8 +640,14 @@ export default function CotizadorInteligente({
             <label>
               Precio de venta neto (CLP, sin IVA)
               <input
-                {...propsEntero({ max: MAX_PRECIO_NETO, onValor: cambiar(setPrecioNeto) })}
-                value={precioNeto}
+                {...propsEntero({
+                  max: MAX_PRECIO_NETO,
+                  onValor: (v) => {
+                    setPrecioManual(true);
+                    cambiar(setPrecioNeto)(v);
+                  },
+                })}
+                value={precioTexto}
                 disabled={!editable || !!ocupado}
               />
             </label>
@@ -625,10 +655,13 @@ export default function CotizadorInteligente({
               <>
                 <button
                   type="button"
-                  disabled={!!ocupado || !sugerido || sugerido > MAX_PRECIO_NETO}
-                  onClick={() => cambiar(setPrecioNeto)(String(sugerido))}
+                  disabled={!!ocupado || !sugerido || sugerido > MAX_PRECIO_NETO || !precioManual}
+                  onClick={() => {
+                    setPrecioManual(false);
+                    setSucio(true);
+                  }}
                 >
-                  Usar precio sugerido
+                  {precioManual ? 'Usar precio sugerido' : 'Precio sincronizado con el sugerido'}
                 </button>
                 <button type="button" className="cot-primary" disabled={!!ocupado} onClick={guardar}>
                   {ocupado === 'guardar' ? 'Guardando...' : 'Guardar presupuesto'}

@@ -4,6 +4,8 @@ import { money } from './data';
 import { getClientes, getPresupuestos } from './services/finanzasApi';
 import { aprobarPresupuestoYGenerarCuenta } from './services/obrasCobranzaApi';
 import './obras-cobranza.css';
+import { mensajeErrorHttp } from './utils/httpErrors';
+import { limpiarTexto } from './utils/sanitize';
 
 const vencimientoDefault = () => {
   const d = new Date();
@@ -11,19 +13,7 @@ const vencimientoDefault = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-function mensajeError(e) {
-  const d = e?.response?.data;
-  if (e?.response?.status === 403) return 'No tienes permiso para aprobar presupuestos y abrir cuentas.';
-  if (e?.response?.status === 401) return 'La sesión venció; inicia sesión nuevamente.';
-  if (typeof d?.detail === 'string') return d.detail;
-  if (d && typeof d === 'object') {
-    return Object.entries(d)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
-      .join(' · ')
-      .slice(0, 600);
-  }
-  return e?.message || 'No fue posible completar la operación.';
-}
+const mensajeError = (error) => mensajeErrorHttp(error);
 
 export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
   const [presupuestos, setPresupuestos] = useState([]);
@@ -85,7 +75,7 @@ export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
   async function aprobar(event) {
     event.preventDefault();
     if (!elegido || guardando) return;
-    if (!tipoServicio.trim()) {
+    if (!limpiarTexto(tipoServicio, 100)) {
       setError('Debes indicar el tipo de servicio de la obra.');
       return;
     }
@@ -95,7 +85,7 @@ export default function ObrasParaCobrar({ onRegistrado, refreshTick = 0 }) {
     setAviso('');
     try {
       const res = await aprobarPresupuestoYGenerarCuenta(elegido.id, {
-        tipo_servicio: tipoServicio.trim(),
+        tipo_servicio: limpiarTexto(tipoServicio, 100),
         tecnico_id: tecnicoId ? Number(tecnicoId) : null,
         fecha_vencimiento_cuenta: fechaVencimiento || null,
       });

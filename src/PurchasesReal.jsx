@@ -8,6 +8,19 @@ import {
 import { getArticulos } from "./services/logisticaApi";
 import PagosComprasPanel from "./components/compras/PagosComprasPanel";
 import "./compras-pestanas-fase6d.css";
+import { mensajeErrorHttp } from "./utils/httpErrors";
+import {
+  esEmailValido,
+  esRutValido,
+  filtrarAlEscribir,
+  filtrarRut,
+  limpiarTexto,
+  normalizarRut,
+  parseDecimal,
+  parseEntero,
+  propsDecimal,
+  propsEntero,
+} from "./utils/sanitize";
 
 function fechaLocalISO() {
   const hoy = new Date();
@@ -17,23 +30,7 @@ function fechaLocalISO() {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function getError(error) {
-  const data = error.response?.data;
-
-  if (typeof data === "string") return data;
-  if (data?.detail) return String(data.detail);
-
-  if (data && typeof data === "object") {
-    return Object.entries(data)
-      .map(([campo, mensajes]) => {
-        const texto = Array.isArray(mensajes) ? mensajes.join(", ") : String(mensajes);
-        return `${campo}: ${texto}`;
-      })
-      .join(" | ");
-  }
-
-  return error.message || "Error de conexión.";
-}
+const getError = (error) => mensajeErrorHttp(error);
 
 function crearLineaFactura(uid) {
   return {
@@ -146,21 +143,26 @@ export default function PurchasesReal() {
     const form = new FormData(formulario);
 
     const payload = {
-      rut: String(form.get("rut") || "").trim().toUpperCase(),
-      razon_social: String(form.get("razon_social") || "").trim(),
-      direccion: String(form.get("direccion") || "").trim(),
-      banco: String(form.get("banco") || "").trim(),
-      tipo_cuenta: String(form.get("tipo_cuenta") || "").trim(),
-      numero_cuenta: String(form.get("numero_cuenta") || "").trim(),
-      email_pagos: String(form.get("email_pagos") || "").trim(),
+      rut: normalizarRut(form.get("rut")),
+      razon_social: limpiarTexto(form.get("razon_social"), 200),
+      direccion: limpiarTexto(form.get("direccion"), 250),
+      banco: limpiarTexto(form.get("banco"), 100),
+      tipo_cuenta: limpiarTexto(form.get("tipo_cuenta"), 50),
+      numero_cuenta: limpiarTexto(form.get("numero_cuenta"), 50),
+      email_pagos: limpiarTexto(form.get("email_pagos"), 254),
     };
+
+    if (payload.email_pagos && !esEmailValido(payload.email_pagos)) {
+      setError("El correo de pagos no es válido.");
+      return;
+    }
 
     if (!payload.rut || !payload.razon_social || !payload.direccion) {
       setError("Completa el RUT, la razón social y la dirección.");
       return;
     }
 
-    if (!/^\d{7,8}-[\dK]$/.test(payload.rut)) {
+    if (!esRutValido(payload.rut)) {
       setError("El RUT debe tener formato 12345678-9.");
       return;
     }
@@ -190,9 +192,9 @@ export default function PurchasesReal() {
     const form = new FormData(formulario);
     const proveedorId = Number(form.get("id_proveedor"));
     const tipoDocumento = String(form.get("tipo_documento") || "Factura");
-    const descuentosGenerales = Number(form.get("descuentos_generales") || 0);
-    const descuentoAnticipado = Number(form.get("descuento_pago_anticipado") || 0);
-    const folio = String(form.get("folio") || "").trim();
+    const descuentosGenerales = parseEntero(form.get("descuentos_generales") || "0");
+    const descuentoAnticipado = parseEntero(form.get("descuento_pago_anticipado") || "0");
+    const folio = limpiarTexto(form.get("folio"), 50);
     const fechaIngreso = String(form.get("fecha_ingreso") || "");
     const fechaVencimiento = String(form.get("fecha_vencimiento") || "").trim();
 
@@ -202,10 +204,8 @@ export default function PurchasesReal() {
       !["Factura", "Boleta"].includes(tipoDocumento) ||
       !folio ||
       !fechaIngreso ||
-      !Number.isSafeInteger(descuentosGenerales) ||
-      descuentosGenerales < 0 ||
-      !Number.isSafeInteger(descuentoAnticipado) ||
-      descuentoAnticipado < 0
+      descuentosGenerales === null ||
+      descuentoAnticipado === null
     ) {
       setError("Revisa el proveedor, tipo de documento, folio, fecha y descuentos generales.");
       return;
@@ -214,20 +214,18 @@ export default function PurchasesReal() {
     const detalles = [];
     for (const [indice, linea] of lineasFactura.entries()) {
       const idArticulo = Number(linea.id_articulo);
-      const cantidad = Number(linea.cantidad);
-      const costoBase = Number(linea.costo_base);
-      const descuentos = [1, 2, 3].map((n) => Number(linea[`descuento_${n}`]));
+      const cantidad = parseDecimal(linea.cantidad);
+      const costoBase = parseEntero(linea.costo_base);
+      const descuentos = [1, 2, 3].map((n) =>
+        parseDecimal(linea[`descuento_${n}`], { min: 0, max: 100 })
+      );
 
       if (
         !Number.isInteger(idArticulo) ||
         idArticulo <= 0 ||
-        !Number.isFinite(cantidad) ||
-        cantidad <= 0 ||
-        cantidad > 99999999.99 ||
-        Math.abs(cantidad * 100 - Math.round(cantidad * 100)) > 0.000001 ||
-        !Number.isSafeInteger(costoBase) ||
-        costoBase < 0 ||
-        descuentos.some((d) => !Number.isFinite(d) || d < 0 || d > 100)
+        cantidad === null ||
+        costoBase === null ||
+        descuentos.includes(null)
       ) {
         setError(`Revisa artículo, cantidad, costo y descuentos de la línea ${indice + 1}.`);
         return;
@@ -360,6 +358,7 @@ export default function PurchasesReal() {
                 <input
                   className="form-control"
                   name="rut"
+                  onChange={filtrarAlEscribir(filtrarRut)}
                   placeholder="12345678-9"
                   maxLength={12}
                   required
@@ -394,6 +393,7 @@ export default function PurchasesReal() {
                   className="form-control"
                   type="email"
                   name="email_pagos"
+                  maxLength={254}
                   placeholder="pagos@empresa.cl"
                 />
               </div>
@@ -688,51 +688,33 @@ export default function PurchasesReal() {
                       </div>
                       <div className="form-field">
                         <label htmlFor={`compra-cantidad-${linea.uid}`}>Cantidad *</label>
-                        <input
+                        <input {...propsDecimal({ onValor: (v) => actualizarLineaFactura(linea.uid, "cantidad", v) })}
                           id={`compra-cantidad-${linea.uid}`}
                           className="form-control"
-                          type="number"
-                          min="0.01"
-                          step="0.01"
                           required
                           value={linea.cantidad}
-                          onChange={(e) =>
-                            actualizarLineaFactura(linea.uid, "cantidad", e.target.value)
-                          }
                         />
                       </div>
                       <div className="form-field">
                         <label htmlFor={`compra-costo-${linea.uid}`}>
                           Costo base unitario (CLP) *
                         </label>
-                        <input
+                        <input {...propsEntero({ onValor: (v) => actualizarLineaFactura(linea.uid, "costo_base", v) })}
                           id={`compra-costo-${linea.uid}`}
                           className="form-control"
-                          type="number"
-                          min="0"
-                          step="1"
                           required
                           value={linea.costo_base}
-                          onChange={(e) =>
-                            actualizarLineaFactura(linea.uid, "costo_base", e.target.value)
-                          }
                         />
                       </div>
                       {[1, 2, 3].map((n) => (
                         <div className="form-field" key={n}>
                           <label htmlFor={`compra-desc-${n}-${linea.uid}`}>Descuento {n} (%)</label>
-                          <input
+                          <input {...propsDecimal({ max: 100, onValor: (v) => actualizarLineaFactura(linea.uid, `descuento_${n}`, v) })}
                             id={`compra-desc-${n}-${linea.uid}`}
+                            min={0}
                             className="form-control"
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.01"
                             required
                             value={linea[`descuento_${n}`]}
-                            onChange={(e) =>
-                              actualizarLineaFactura(linea.uid, `descuento_${n}`, e.target.value)
-                            }
                           />
                         </div>
                       ))}
@@ -743,13 +725,10 @@ export default function PurchasesReal() {
                 <div className="form-grid">
                   <div className="form-field">
                     <label htmlFor="compra-general">Descuento general (CLP)</label>
-                    <input
+                    <input {...propsEntero()}
                       id="compra-general"
                       className="form-control"
                       name="descuentos_generales"
-                      type="number"
-                      min="0"
-                      step="1"
                       defaultValue="0"
                       required
                     />
@@ -758,13 +737,10 @@ export default function PurchasesReal() {
                     <label htmlFor="compra-anticipado">
                       Descuento por pago anticipado (CLP)
                     </label>
-                    <input
+                    <input {...propsEntero()}
                       id="compra-anticipado"
                       className="form-control"
                       name="descuento_pago_anticipado"
-                      type="number"
-                      min="0"
-                      step="1"
                       defaultValue="0"
                       required
                     />

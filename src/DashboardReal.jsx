@@ -5,6 +5,7 @@ import { getDashboardKPIs, getAlertasStock } from "./services/dashboardApi";
 import { getArticulos } from "./services/logisticaApi";
 import { getObras } from "./services/obrasApi";
 import WidgetVencimientos from "./components/finanzas/WidgetVencimientos";
+import { mensajeErrorHttp } from "./utils/httpErrors";
 
 const SIN_DATOS = { kpis: null, inventario: null, obras: null, alertas: null };
 const PERFILES_FINANCIEROS = ["Administrador General", "Administración", "Administración / Finanzas"];
@@ -18,13 +19,7 @@ function listado(respuesta) {
   throw new Error("El servidor devolvió información que no se pudo interpretar.");
 }
 
-function mensajeError(error) {
-  if (error?.response?.status === 401) return "Tu sesión venció. Inicia sesión nuevamente.";
-  if (error?.response?.status === 403) return "No tienes permiso para consultar estos datos.";
-  const detalle = error?.response?.data?.detail;
-  if (typeof detalle === "string") return detalle;
-  return error?.message || "No fue posible consultar los datos.";
-}
+const mensajeError = (error) => mensajeErrorHttp(error);
 
 function cantidad(valor) {
   return valor == null || !Number.isFinite(Number(valor)) ? "—" : nfmt(Number(valor));

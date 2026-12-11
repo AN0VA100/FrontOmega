@@ -65,7 +65,7 @@ apiClient.interceptors.response.use(
         .post(
           "/api/core/auth/refresh/",
           { refresh: usedRefresh },
-          { timeout: 15000 }
+          { timeout: 30000 }
         )
         .then(({ data }) => {
           if (!data?.access) {
@@ -89,7 +89,13 @@ apiClient.interceptors.response.use(
 
           return updated.access;
         })
-        .catch(() => {
+        .catch((refreshError) => {
+          // Un timeout o un 5xx (arranque en frío) no debe cerrar la sesión.
+          const status = refreshError?.response?.status;
+          if (refreshError?.isAxiosError && (!status || status === 429 || status >= 500)) {
+            throw refreshError;
+          }
+
           const current = useAuthStore.getState().session;
 
           if (current?.refresh === usedRefresh) {

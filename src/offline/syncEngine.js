@@ -1,5 +1,7 @@
 import { apiClient } from '../services/apiClient';
 import { db, ESTADO_COLA, TIPO_OPERACION } from './db';
+import { limpiarTexto, validarOperacionOffline } from '../utils/sanitize';
+import { mensajeErrorHttp } from '../utils/httpErrors';
 
 export function generarUUIDv4() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -12,20 +14,11 @@ export function generarUUIDv4() {
   });
 }
 
-function esErrorDeRed(error) {
+// Fallos temporales: el registro sigue PENDIENTE y se reintenta solo.
+function esErrorTransitorio(error) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
-  return !error?.response;
-}
-
-function extraerMensajeErrorAPI(error) {
-  const data = error?.response?.data;
-  if (typeof data?.detail === 'string') return data.detail;
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
-      .join(' · ');
-  }
-  return error?.message || 'Error desconocido al sincronizar.';
+  const status = error?.response?.status;
+  return !status || status === 401 || status === 408 || status === 429 || status >= 500;
 }
 
 /**
@@ -41,17 +34,16 @@ export async function encolarYIntentarSincronizar({
   fotoBlob = null,
   fotoNombre = null,
 }) {
+  // Lanza antes de encolar si el payload nunca podría ser aceptado.
+  const limpio = validarOperacionOffline(tipo, payload, fotoBlob);
   const clientUuid = payload.client_uuid || generarUUIDv4();
-  const payloadConUuid = {
-    ...payload,
-    ...(tipo !== TIPO_OPERACION.HORAS_TRABAJADAS ? { client_uuid: clientUuid } : {}),
-  };
+  const payloadConUuid = { ...limpio, client_uuid: clientUuid };
 
   const idRegistro = await db.syncQueue.add({
     client_uuid: clientUuid,
     tipo,
     obra_id: Number(obraId),
-    resumen,
+    resumen: limpiarTexto(resumen, 200),
     payload: payloadConUuid,
     fotoBlob,
     fotoNombre,
@@ -68,6 +60,8 @@ export async function encolarYIntentarSincronizar({
       return { sincronizado: true, client_uuid: clientUuid, resultado };
     }
     if (siguePendiente.estado === ESTADO_COLA.ERROR) {
+      // Rechazo inmediato: el formulario sigue abierto, no dejamos el registro atascado.
+      await db.syncQueue.delete(idRegistro);
       throw new Error(siguePendiente.ultimo_error || 'El servidor rechazó el registro.');
     }
   }
@@ -105,7 +99,10 @@ export async function procesarColaSincronizacion() {
         if (item.tipo === TIPO_OPERACION.EGRESO_MATERIAL) {
           await apiClient.post('logistica/cardex/', item.payload);
         } else if (item.tipo === TIPO_OPERACION.HORAS_TRABAJADAS) {
-          await apiClient.post('obras/horas-trabajadas/', item.payload);
+          // El UUID del registro se reenvía idéntico en cada reintento (idempotencia).
+          // eslint-disable-next-line no-unused-vars
+          const { costo_hora: _tarifaObsoleta, ...payloadHoras } = item.payload;
+          await apiClient.post('obras/horas-trabajadas/', { ...payloadHoras, client_uuid: item.client_uuid });
         } else if (item.tipo === TIPO_OPERACION.HOJA_SERVICIO) {
           let rutaFotografia = item.payload.ruta_fotografia || null;
 
@@ -130,17 +127,18 @@ export async function procesarColaSincronizacion() {
         await db.syncQueue.delete(item.id);
         resumen.enviados += 1;
       } catch (err) {
-        if (esErrorDeRed(err)) {
+        if (esErrorTransitorio(err)) {
           await db.syncQueue.update(item.id, {
             estado: ESTADO_COLA.PENDIENTE,
-            ultimo_error: 'Sin conexión a internet. Reintentará automáticamente.',
+            ultimo_error: `${mensajeErrorHttp(err)} Se reintentará automáticamente.`,
           });
           resumen.pendientes += 1;
-          break; // Detener el bucle hasta que vuelva la red
+          // Un 500 aislado no debe frenar al resto de la cola.
+          if (err?.response?.status !== 500) break;
         } else {
           await db.syncQueue.update(item.id, {
             estado: ESTADO_COLA.ERROR,
-            ultimo_error: extraerMensajeErrorAPI(err),
+            ultimo_error: mensajeErrorHttp(err, 'El servidor rechazó el registro.'),
           });
           resumen.errores += 1;
         }

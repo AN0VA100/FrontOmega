@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from './services/apiClient';
 import SolicitudFlujo from './SolicitudFlujo';
+import { mensajeErrorHttp } from './utils/httpErrors';
+import { limpiarMultilinea } from './utils/sanitize';
 
 const ESTADOS = ['Nueva', 'En revisión', 'Contactada', 'Cerrada', 'Descartada'];
 const FLUJO_COMERCIAL_HABILITADO = false;
@@ -8,19 +10,7 @@ const FLUJO_COMERCIAL_HABILITADO = false;
 const fecha = (iso) =>
   iso ? new Date(iso).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const lista = (data) => (Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : []);
-const errorTexto = (e) => {
-  if (e.response?.status === 403) return 'Tu perfil no tiene permiso para consultar o modificar solicitudes.';
-  if (e.response?.status === 401) return 'Tu sesión venció. Inicia sesión nuevamente.';
-  const d = e.response?.data;
-  if (typeof d?.detail === 'string') return d.detail;
-  if (d && typeof d === 'object') {
-    const mensajes = Object.entries(d)
-      .map(([k, v]) => (k === 'non_field_errors' ? '' : `${k}: `) + (Array.isArray(v) ? v.join(', ') : String(v)))
-      .filter(Boolean);
-    if (mensajes.length) return mensajes.join(' · ');
-  }
-  return e.message || 'No fue posible conectarse al servidor.';
-};
+const errorTexto = (error) => mensajeErrorHttp(error);
 
 export default function SolicitudesReal() {
   const [items, setItems] = useState([]);
@@ -88,7 +78,7 @@ export default function SolicitudesReal() {
     try {
       const { data } = await apiClient.patch(`obras/solicitudes/${elegida.id}/`, {
         estado,
-        nota_interna: nota,
+        nota_interna: limpiarMultilinea(nota, 3000),
       });
       setItems((actual) => actual.map((s) => (s.id === data.id ? data : s)));
       setAviso(`Solicitud #${data.id} actualizada.`);

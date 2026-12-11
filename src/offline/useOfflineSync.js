@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { db, ESTADO_COLA } from './db';
 import {
   encolarYIntentarSincronizar,
@@ -12,6 +12,7 @@ export function useOfflineSync({ onSyncSuccess } = {}) {
   );
   const [colaItems, setColaItems] = useState([]);
   const [sincronizando, setSincronizando] = useState(false);
+  const enCursoRef = useRef(false);
 
   const refrescarCola = useCallback(async () => {
     const todos = await db.syncQueue.orderBy('id').reverse().toArray();
@@ -20,7 +21,9 @@ export function useOfflineSync({ onSyncSuccess } = {}) {
 
   const sincronizarAhora = useCallback(
     async (incluirErrores = false) => {
-      if (sincronizando) return null;
+      // Ref y no estado: así el callback es estable y el efecto no se re-dispara en bucle.
+      if (enCursoRef.current) return null;
+      enCursoRef.current = true;
       setSincronizando(true);
       try {
         const res = incluirErrores
@@ -32,10 +35,11 @@ export function useOfflineSync({ onSyncSuccess } = {}) {
         }
         return res;
       } finally {
+        enCursoRef.current = false;
         setSincronizando(false);
       }
     },
-    [sincronizando, refrescarCola, onSyncSuccess]
+    [refrescarCola, onSyncSuccess]
   );
 
   useEffect(() => {

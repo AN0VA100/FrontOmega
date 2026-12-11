@@ -12,11 +12,18 @@ import { useOfflineSync } from '../../offline/useOfflineSync';
 import HojaServicioMovil from './HojaServicioMovil';
 import TecnicoGastosReal from '../obras/TecnicoGastosReal';
 import './mobile-tecnico.css';
+import {
+  parseDecimal,
+  parseHoras,
+  propsDecimal,
+  propsHoras,
+} from '../../utils/sanitize';
 
 const lista = (d) => (Array.isArray(d) ? d : Array.isArray(d?.results) ? d.results : []);
 
 export default function MobileLayout({ back }) {
   const session = useAuthStore((s) => s.session);
+  const esTecnico = (session?.nombre_rol || session?.claims?.nombre_rol) === 'Técnico';
 
   const [vista, setVista] = useState('obra'); // 'obra' | 'material' | 'horas' | 'hoja' | 'gastos' | 'cola'
   const [obras, setObras] = useState([]);
@@ -33,7 +40,6 @@ export default function MobileLayout({ back }) {
 
   // Estados formulario Horas Trabajadas
   const [cantidadHoras, setCantidadHoras] = useState('2.0');
-  const [costoHora, setCostoHora] = useState('15000');
   const [busyHoras, setBusyHoras] = useState(false);
 
   const handleSyncExito = useCallback((res) => {
@@ -107,9 +113,13 @@ export default function MobileLayout({ back }) {
     setMensajeGlobal('');
 
     const art = articulos.find((a) => String(a.id) === String(articuloId));
-    const qty = Number(cantidadMaterial);
-    if (!art || !Number.isFinite(qty) || qty <= 0) {
-      setErrorGlobal('Selecciona un material y una cantidad mayor a 0.');
+    const qty = parseDecimal(cantidadMaterial);
+    if (!art || qty === null) {
+      setErrorGlobal('Selecciona un material y una cantidad mayor a 0 (máximo 2 decimales).');
+      return;
+    }
+    if (qty > Number(art.stock_disponible)) {
+      setErrorGlobal(`Stock insuficiente. Disponible: ${art.stock_disponible} ${art.unidad_medida}.`);
       return;
     }
 
@@ -152,20 +162,15 @@ export default function MobileLayout({ back }) {
     setErrorGlobal('');
     setMensajeGlobal('');
 
-    const horas = Number(cantidadHoras);
-    const valorHora = Number(costoHora);
+    const horas = parseHoras(cantidadHoras);
     const idTecnico = Number(session?.id_usuario);
 
     if (!idTecnico) {
       setErrorGlobal('No se identificó el ID de técnico en la sesión actual.');
       return;
     }
-    if (!Number.isFinite(horas) || horas <= 0 || horas > 24) {
-      setErrorGlobal('Ingresa una cantidad de horas válida (entre 0.5 y 24).');
-      return;
-    }
-    if (!Number.isInteger(valorHora) || valorHora <= 0) {
-      setErrorGlobal('El costo por hora debe ser un entero positivo en CLP.');
+    if (horas === null) {
+      setErrorGlobal('Ingresa una cantidad de horas válida (entre 0.1 y 24).');
       return;
     }
 
@@ -175,7 +180,8 @@ export default function MobileLayout({ back }) {
         id_obra: Number(obraActual.id),
         id_tecnico: idTecnico,
         cantidad_horas: horas.toFixed(2),
-        costo_hora: valorHora,
+        // costo_hora lo resuelve el servidor desde la tarifa de la obra.
+        client_uuid: generarUUIDv4(),
       };
 
       const res = await encolarOperacion({
@@ -402,12 +408,9 @@ export default function MobileLayout({ back }) {
                 </label>
                 <input
                   id="mob-art-qty"
-                  type="number"
-                  step="0.5"
-                  min="0.5"
+                  {...propsDecimal({ onValor: setCantidadMaterial })}
                   className="mob-input"
                   value={cantidadMaterial}
-                  onChange={(e) => setCantidadMaterial(e.target.value)}
                   required
                 />
                 <div className="mob-quick-chips">
@@ -456,13 +459,9 @@ export default function MobileLayout({ back }) {
                 </label>
                 <input
                   id="mob-horas-qty"
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="24"
+                  {...propsHoras({ onValor: setCantidadHoras })}
                   className="mob-input"
                   value={cantidadHoras}
-                  onChange={(e) => setCantidadHoras(e.target.value)}
                   required
                 />
                 <div className="mob-quick-chips">
@@ -477,22 +476,6 @@ export default function MobileLayout({ back }) {
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="mob-field">
-                <label className="mob-label" htmlFor="mob-costo-hora">
-                  Valor hora técnica (CLP) *
-                </label>
-                <input
-                  id="mob-costo-hora"
-                  type="number"
-                  step="1000"
-                  min="1000"
-                  className="mob-input"
-                  value={costoHora}
-                  onChange={(e) => setCostoHora(e.target.value)}
-                  required
-                />
               </div>
 
               <button type="submit" className="mob-btn-submit verde" disabled={busyHoras}>

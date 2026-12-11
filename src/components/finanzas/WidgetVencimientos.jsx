@@ -1,19 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getAlertasVencimiento } from "../../services/alertasVencimientoApi";
 import "./widget-vencimientos.css";
+import { mensajeErrorHttp } from "../../utils/httpErrors";
 
 const pesos = (valor) =>
   `$${Number(valor || 0).toLocaleString("es-CL", { maximumFractionDigits: 0 })}`;
 
-function mostrarError(error) {
-  if (error?.response?.status === 401) return "La sesión venció. Vuelve a iniciar sesión.";
-  if (error?.response?.status === 403) return "No tienes permisos para consultar las alertas financieras.";
-  if (error?.response?.status >= 500) {
-    return "No se pudo consultar el servidor. Revisa que Django esté encendido.";
-  }
-  const detail = error?.response?.data?.detail;
-  return typeof detail === "string" ? detail : "No fue posible cargar los vencimientos.";
-}
+const mostrarError = (error) => mensajeErrorHttp(error);
 
 function normalizarGrupo(itemsRaw = [], tipoDefault = "DOC", diasFiltro = 14) {
   const filtrados = [];

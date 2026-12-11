@@ -9,6 +9,8 @@ import {
   anularPagoObra,
 } from './services/finanzasCobrosApi';
 import './finanzas-cobros.css';
+import { mensajeErrorHttp } from './utils/httpErrors';
+import { limpiarTexto, parseEntero, propsEntero } from './utils/sanitize';
 
 const hoy = () => {
   const d = new Date();
@@ -19,19 +21,7 @@ const hoy = () => {
   ].join('-');
 };
 
-function mensajeError(error) {
-  const r = error?.response;
-  if (r?.status === 401) return 'Tu sesión venció. Vuelve a iniciar sesión.';
-  if (r?.status === 403) return 'Tu perfil no tiene permiso para gestionar cobros de obras.';
-  const data = r?.data;
-  if (typeof data?.detail === 'string') return data.detail;
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
-      .join(' · ');
-  }
-  return error?.message || 'No se pudo contactar al servidor.';
-}
+const mensajeError = (error) => mensajeErrorHttp(error);
 
 export default function FinanzasCobrosReal() {
   const location = useLocation();
@@ -128,9 +118,9 @@ export default function FinanzasCobrosReal() {
     if (!itemElegido || !detalleCuenta || guardando) return;
     const formulario = event.currentTarget;
     const datos = new FormData(formulario);
-    const monto = Number(montoPago);
+    const monto = parseEntero(montoPago, { min: 1 });
 
-    if (!Number.isSafeInteger(monto) || monto <= 0 || monto > detalleCuenta.saldo_pendiente) {
+    if (monto === null || monto > detalleCuenta.saldo_pendiente) {
       setError(`El monto debe estar entre $1 y ${money(detalleCuenta.saldo_pendiente)}.`);
       return;
     }
@@ -144,7 +134,7 @@ export default function FinanzasCobrosReal() {
         monto,
         fecha_pago: String(datos.get('fecha_pago')),
         medio_pago: String(datos.get('medio_pago')),
-        referencia_comprobante: String(datos.get('referencia_comprobante') || '').trim() || null,
+        referencia_comprobante: limpiarTexto(datos.get('referencia_comprobante'), 100) || null,
       });
       setAviso(`Pago de ${money(monto)} registrado en Obra #${itemElegido.id}.`);
       setTipoPago('ABONO');
@@ -165,7 +155,7 @@ export default function FinanzasCobrosReal() {
 
   async function handleAnularPago(pagoId) {
     if (!itemElegido || guardando) return;
-    if (motivoAnulacion.trim().length < 5) {
+    if (limpiarTexto(motivoAnulacion, 500).length < 5) {
       setError('Debes indicar un motivo de anulación de al menos 5 caracteres.');
       return;
     }
@@ -174,7 +164,7 @@ export default function FinanzasCobrosReal() {
     setError('');
     setAviso('');
     try {
-      await anularPagoObra(pagoId, motivoAnulacion.trim());
+      await anularPagoObra(pagoId, limpiarTexto(motivoAnulacion, 500));
       setAnulandoPagoId(null);
       setMotivoAnulacion('');
       setAviso(`Pago #${pagoId} anulado y saldo restituido.`);
@@ -356,14 +346,9 @@ export default function FinanzasCobrosReal() {
 
                 <div className="form-field">
                   <label>Monto a registrar (CLP) *</label>
-                  <input
+                  <input {...propsEntero({ max: detalleCuenta.saldo_pendiente, onValor: setMontoPago })}
                     className="form-control"
-                    type="number"
-                    min="1"
-                    step="1"
-                    max={detalleCuenta.saldo_pendiente}
                     value={montoPago}
-                    onChange={(e) => setMontoPago(e.target.value)}
                     required
                   />
                 </div>
@@ -454,6 +439,7 @@ export default function FinanzasCobrosReal() {
                               className="form-control"
                               placeholder="Motivo de anulación (mín. 5 caracteres)"
                               value={motivoAnulacion}
+                              maxLength={500}
                               onChange={(e) => setMotivoAnulacion(e.target.value)}
                             />
                             <div className="fin-acciones" style={{ marginTop: 4 }}>

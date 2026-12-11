@@ -15,6 +15,7 @@ import ClientesFinanzasReal from "./ClientesFinanzasReal";
 import ReportesReal from "./ReportesReal";
 import SolicitudesReal from "./SolicitudesReal";
 import "./omega-experiencia-unificada.css";
+import { limpiarTexto, parseHoras } from './utils/sanitize';
 
 const defaultUsersState = { users: [], roles: [], loading: false, loaded: false, error: '' };
 
@@ -66,7 +67,7 @@ export default function App() {
     event.preventDefault();
     if (loginBusy) return;
     const form = new FormData(event.currentTarget);
-    const username = String(form.get("username") || "").trim();
+    const username = limpiarTexto(form.get("username"), 150);
     const password = String(form.get("password") || "");
     if (!username || !password) {
       setLoginError("Completa usuario y contraseña.");
@@ -431,7 +432,7 @@ export default function App() {
     return true;
   }
   function saveHours(id, hours) {
-    if (!Number.isFinite(hours) || hours < 0 || hours > 500) {
+    if (parseHoras(hours) === null) {
       notify('Cantidad de horas inválida.', true);
       return false;
     }
@@ -594,6 +595,7 @@ export default function App() {
                   <input
                     className="form-control"
                     name="username"
+                    maxLength={150}
                     autoComplete="username"
                     placeholder="admin"
                     required
@@ -604,6 +606,7 @@ export default function App() {
                   <input
                     className="form-control"
                     name="password"
+                    maxLength={128}
                     type="password"
                     autoComplete="current-password"
                     required

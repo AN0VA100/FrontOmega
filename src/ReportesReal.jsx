@@ -4,6 +4,7 @@ import { money, nfmt } from "./data";
 import { getDashboardKPIs, getAlertasStock } from "./services/dashboardApi";
 import { getMovimientosCardex } from "./services/logisticaApi";
 import { getRentabilidadObras, getCardexExcel } from "./services/reportesApi";
+import { mensajeErrorHttp } from "./utils/httpErrors";
 
 function listResult(value) {
   if (Array.isArray(value)) return { items: value, count: value.length };
@@ -11,12 +12,7 @@ function listResult(value) {
   throw new Error("Formato de listado inesperado.");
 }
 
-function errorText(error) {
-  if (error?.response?.status === 403) return "Tu usuario no tiene permiso para este reporte.";
-  if (error?.response?.status === 401) return "La sesión ha vencido. Vuelve a iniciar sesión.";
-  if (typeof error?.response?.data?.detail === "string") return error.response.data.detail;
-  return error?.message || "No fue posible obtener los datos.";
-}
+const errorText = (error) => mensajeErrorHttp(error);
 
 function fechaLocal(value) {
   if (!value) return "—";

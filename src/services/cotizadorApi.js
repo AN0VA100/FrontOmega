@@ -1,4 +1,5 @@
 import { apiClient } from "./apiClient";
+import { mensajeErrorHttp } from "../utils/httpErrors";
 
 const idValido = (value) => {
   const id = Number(value);
@@ -13,7 +14,7 @@ export const normalizarLista = (value) =>
 export const TIPOS_COTIZACION = Object.freeze([
   { value: "MATERIAL", label: "Material de bodega" },
   { value: "MANO_OBRA", label: "Mano de obra (horas)" },
-  { value: "GASTO_DIRECTO", label: "Gasto directo" },
+  { value: "GASTO_DIRECTO", label: "Servicios / otros gastos" },
 ]);
 
 export const consultarPresupuesto = (id) =>
@@ -67,17 +68,4 @@ export const buscarTecnicos = () =>
 export const consultarRentabilidad = (idObra) =>
   apiClient.get(`obras/${idValido(idObra)}/rentabilidad/`).then(data);
 
-export function mensajeApi(error) {
-  if (error?.response?.status === 401) return "La sesión ha vencido. Inicia sesión otra vez.";
-  if (error?.response?.status === 403) return "Tu rol no tiene permisos para esta operación.";
-  const detail = error?.response?.data;
-  if (typeof detail === "string") return detail;
-  if (typeof detail?.detail === "string") return detail.detail;
-  if (Array.isArray(detail?.errores)) return detail.errores.join(" · ");
-  if (detail && typeof detail === "object") {
-    return Object.entries(detail)
-      .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
-      .join(" · ");
-  }
-  return error?.message || "No fue posible completar la operación.";
-}
+export const mensajeApi = (error) => mensajeErrorHttp(error);

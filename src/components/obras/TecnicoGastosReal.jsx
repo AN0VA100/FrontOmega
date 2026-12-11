@@ -5,6 +5,8 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import './tecnico-gastos-real.css';
 import ComprobanteInput from './ComprobanteInput';
 import ComprobanteAcciones from './ComprobanteAcciones';
+import { mensajeErrorHttp } from '../../utils/httpErrors';
+import { limpiarTexto, parseEntero, propsEntero } from '../../utils/sanitize';
 
 const CATEGORIAS = [
   ['VIATICO', 'Viáticos y alimentación'],
@@ -41,20 +43,7 @@ const pesos = (importe) =>
 const listaApi = (value) =>
   Array.isArray(value) ? value : Array.isArray(value?.results) ? value.results : [];
 
-function descripcionError(error) {
-  const datos = error?.response?.data;
-  if (typeof datos?.detail === 'string') return datos.detail;
-  if (datos && typeof datos === 'object') {
-    const principal = Object.entries(datos)[0];
-    if (principal) {
-      return `${principal[0]}: ${Array.isArray(principal[1]) ? principal[1].join(', ') : String(principal[1])}`;
-    }
-  }
-  if (error?.response?.status === 403) {
-    return 'No tienes permiso para registrar gastos en esa obra.';
-  }
-  return error?.message || 'No se pudo completar la solicitud.';
-}
+const descripcionError = (error) => mensajeErrorHttp(error);
 
 export default function TecnicoGastosReal({ back }) {
   const usuario = useAuthStore((s) => s.session);
@@ -146,23 +135,23 @@ export default function TecnicoGastosReal({ back }) {
   async function enviar(evento) {
     evento.preventDefault();
     if (yaEnviado.current || !obraActual || cancelada) return;
-    const monto = Number(formulario.monto);
-    if (!Number.isSafeInteger(monto) || monto <= 0) {
+    const monto = parseEntero(formulario.monto, { min: 1 });
+    if (monto === null) {
       setMensaje({ tipo: 'error', texto: 'El monto debe ser un número entero positivo en pesos.' });
       return;
     }
-    if (formulario.descripcion.trim().length < 3 || !formulario.fecha_gasto) {
+    if (limpiarTexto(formulario.descripcion, 255).length < 3 || !formulario.fecha_gasto) {
       setMensaje({ tipo: 'error', texto: 'Completa la descripción y la fecha del gasto.' });
       return;
     }
 
     const payload = {
       categoria: formulario.categoria,
-      descripcion: formulario.descripcion.trim(),
+      descripcion: limpiarTexto(formulario.descripcion, 255),
       monto,
       fecha_gasto: formulario.fecha_gasto,
-      numero_documento: formulario.numero_documento.trim() || null,
-      ruta_comprobante: formulario.ruta_comprobante.trim() || null,
+      numero_documento: limpiarTexto(formulario.numero_documento, 50) || null,
+      ruta_comprobante: limpiarTexto(formulario.ruta_comprobante, 500) || null,
     };
 
     yaEnviado.current = true;
@@ -276,16 +265,11 @@ export default function TecnicoGastosReal({ back }) {
               <div className="tg-two">
                 <div>
                   <label htmlFor="tg-monto">Monto en pesos (CLP)</label>
-                  <input
+                  <input {...propsEntero({ onValor: (valor) => cambiarCampo('monto', valor) })}
                     id="tg-monto"
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    step="1"
                     required
                     placeholder="Ej.: 8000"
                     value={formulario.monto}
-                    onChange={(e) => cambiarCampo('monto', e.target.value)}
                     disabled={enviando || cancelada}
                   />
                 </div>

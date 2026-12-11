@@ -14,6 +14,8 @@ import {
   getTecnicosParaObras,
   getPresupuestosParaObras,
 } from "./services/obrasApi";
+import { mensajeErrorHttp } from "./utils/httpErrors";
+import { limpiarTexto, parseEntero, propsEntero } from "./utils/sanitize";
 
 const ESTADOS = ["En proceso", "Suspendida", "Finalizada", "Cancelada"];
 const ROLES_EDITOR = ["Administrador General", "Administración", "Supervisor de Obras"];
@@ -26,24 +28,7 @@ function getLista(respuesta) {
   throw new Error("No fue posible interpretar la información recibida.");
 }
 
-function mensajeError(error) {
-  const data = error?.response?.data;
-  const codigo = error?.response?.status;
-  if (codigo === 401) return "Tu sesión ha vencido. Vuelve a iniciar sesión.";
-  if (codigo === 403) return "El perfil actual no tiene permisos para esta operación.";
-  if (Array.isArray(data?.errores)) return data.errores.join(" · ");
-  if (typeof data?.errores === "string") return data.errores;
-  if (typeof data?.detail === "string") return data.detail;
-  if (data && typeof data === "object") {
-    return Object.entries(data)
-      .map(([campo, valor]) => {
-        const descripcion = Array.isArray(valor) ? valor.join(", ") : String(valor);
-        return `${campo}: ${descripcion}`;
-      })
-      .join(" | ");
-  }
-  return error?.message || "No fue posible completar la operación.";
-}
+const mensajeError = (error) => mensajeErrorHttp(error);
 
 function textoFecha(fecha) {
   if (!fecha) return "—";
@@ -76,6 +61,7 @@ export default function ObrasReal() {
   const [mostrarNuevo, setMostrarNuevo] = useState(false);
   const [clienteNuevo, setClienteNuevo] = useState("");
   const [obraSeleccionadaId, setObraSeleccionadaId] = useState(null);
+  const [costoHoraEdicion, setCostoHoraEdicion] = useState("");
   const [tecnicoEdicion, setTecnicoEdicion] = useState("");
   const [estadoDestino, setEstadoDestino] = useState("");
   const [busqueda, setBusqueda] = useState("");
@@ -131,7 +117,8 @@ export default function ObrasReal() {
   useEffect(() => {
     setTecnicoEdicion(obraElegida?.id_tecnico ? String(obraElegida.id_tecnico) : "");
     setEstadoDestino(obraElegida?.estado || "En proceso");
-  }, [obraElegida?.id, obraElegida?.id_tecnico, obraElegida?.estado]);
+    setCostoHoraEdicion(String(obraElegida?.costo_hora_tecnico ?? ""));
+  }, [obraElegida?.id, obraElegida?.id_tecnico, obraElegida?.estado, obraElegida?.costo_hora_tecnico]);
 
   const obrasFiltradas = useMemo(
     () =>
@@ -161,11 +148,18 @@ export default function ObrasReal() {
     if (guardando || !puedeEditar) return;
     const datos = new FormData(event.currentTarget);
     const cliente = Number(datos.get("id_cliente"));
-    const tipo = String(datos.get("tipo_servicio") || "").trim();
+    const tipo = limpiarTexto(datos.get("tipo_servicio"), 100);
     const tecnicoValor = String(datos.get("id_tecnico") || "");
     const presupuestoValor = String(datos.get("id_presupuesto") || "");
     const tecnico = tecnicoValor ? Number(tecnicoValor) : null;
     const presupuesto = presupuestoValor ? Number(presupuestoValor) : null;
+    // Vacío = hereda la tarifa del presupuesto (o el valor por defecto del servidor).
+    const costoTexto = String(datos.get("costo_hora_tecnico") || "").trim();
+    const costoHora = costoTexto === "" ? undefined : parseEntero(costoTexto, { min: 0, max: 10000000 });
+    if (costoHora === null) {
+      setFormError("La tarifa por hora del técnico debe ser un entero en pesos (>= 0).");
+      return;
+    }
 
     if (
       !clientesPorId.has(cliente) ||
@@ -194,6 +188,7 @@ export default function ObrasReal() {
         id_presupuesto: presupuesto,
         tipo_servicio: tipo,
         estado: "En proceso",
+        ...(costoHora !== undefined ? { costo_hora_tecnico: costoHora } : {}),
       });
       setMostrarNuevo(false);
       setClienteNuevo("");
@@ -219,11 +214,16 @@ export default function ObrasReal() {
       setFormError("Selecciona un técnico existente y activo.");
       return;
     }
+    const costoHora = parseEntero(costoHoraEdicion, { min: 0, max: 10000000 });
+    if (costoHora === null) {
+      setFormError("La tarifa por hora del técnico debe ser un entero en pesos (>= 0).");
+      return;
+    }
     setGuardando(true);
     setFormError("");
     setAviso("");
     try {
-      await updateObra(obraElegida.id, { id_tecnico: tecnico });
+      await updateObra(obraElegida.id, { id_tecnico: tecnico, costo_hora_tecnico: costoHora });
       setAviso(`Asignación de la obra #${obraElegida.id} actualizada.`);
       await cargarTodo();
     } catch (error) {
@@ -396,6 +396,16 @@ export default function ObrasReal() {
                   maxLength={100}
                   placeholder="Ej.: Mantención de cámara frigorífica"
                   required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="obra-costo-hora">Tarifa por hora del técnico (CLP, opcional)</label>
+                <input
+                  id="obra-costo-hora"
+                  className="form-control"
+                  {...propsEntero({ max: 10000000 })}
+                  name="costo_hora_tecnico"
+                  placeholder="Vacío = la del presupuesto"
                 />
               </div>
               <div className="form-field">
@@ -580,7 +590,7 @@ export default function ObrasReal() {
               <label>Presupuesto asociado</label>
               <strong>
                 {obraElegida.id_presupuesto
-                  ? `#${obraElegida.id_presupuesto} — ${money(presupuestosPorId.get(Number(obraElegida.id_presupuesto))?.monto_total ?? 0)}`
+                  ? `#${obraElegida.id_presupuesto}${rolActual === "Técnico" ? "" : ` — ${money(presupuestosPorId.get(Number(obraElegida.id_presupuesto))?.monto_total ?? 0)}`}`
                   : "Sin presupuesto"}
               </strong>
             </div>
@@ -641,6 +651,15 @@ export default function ObrasReal() {
                         ))}
                       </select>
                     </div>
+                    <div className="form-field">
+                      <label htmlFor="obra-edit-costo-hora">Tarifa por hora del técnico (CLP)</label>
+                      <input
+                        id="obra-edit-costo-hora"
+                        className="form-control"
+                        {...propsEntero({ max: 10000000, onValor: setCostoHoraEdicion })}
+                        value={costoHoraEdicion}
+                      />
+                    </div>
                     <button
                       type="submit"
                       className="btn primary"
@@ -648,7 +667,8 @@ export default function ObrasReal() {
                         guardando ||
                         cargando ||
                         !tecnicos ||
-                        tecnicoEdicion === String(obraElegida.id_tecnico ?? "")
+                        (tecnicoEdicion === String(obraElegida.id_tecnico ?? "") &&
+                          costoHoraEdicion === String(obraElegida.costo_hora_tecnico ?? ""))
                       }
                     >
                       {guardando ? "Guardando..." : "Guardar asignación"}

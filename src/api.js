@@ -1,27 +1,8 @@
 import { apiClient } from "./services/apiClient";
-
-export const errorMessage = (data, status) => {
-  if (Array.isArray(data?.errores) && data.errores.length > 0) {
-    return data.errores.join(" · ");
-  }
-  if (data?.detail) return String(data.detail);
-  if (data && typeof data === "object") {
-    return Object.entries(data)
-      .map(([name, value]) => `${name}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
-      .join(" · ")
-      .slice(0, 450);
-  }
-  return `Error HTTP ${status}`;
-};
+import { mensajeErrorHttp } from "./utils/httpErrors";
 
 export function normalizeAxiosError(error) {
-  if (error?.message === "La sesión ha vencido. Inicia sesión nuevamente.") {
-    return error;
-  }
-  if (error?.response) {
-    return new Error(errorMessage(error.response.data, error.response.status));
-  }
-  return new Error("No fue posible conectar con Django.");
+  return new Error(mensajeErrorHttp(error));
 }
 
 async function requestWithAxios(method, endpoint, payload, config = {}) {
@@ -46,10 +27,7 @@ export const login = async (username, password) => {
     });
     return response.data;
   } catch (error) {
-    if (error.response) {
-      throw new Error(errorMessage(error.response.data, error.response.status));
-    }
-    throw new Error("No se pudo conectar con Django. Comprueba que el backend esté funcionando.");
+    throw normalizeAxiosError(error);
   }
 };
 

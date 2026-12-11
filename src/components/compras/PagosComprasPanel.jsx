@@ -6,6 +6,8 @@ import {
   anularPagoCompra,
 } from '../../services/pagosComprasApi';
 import './pagos-compras-panel.css';
+import { mensajeErrorHttp } from '../../utils/httpErrors';
+import { limpiarTexto, parseEntero, propsEntero } from '../../utils/sanitize';
 
 const clp = (n) =>
   new Intl.NumberFormat('es-CL', {
@@ -19,16 +21,7 @@ const hoy = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-function mensaje(err) {
-  const data = err.response?.data;
-  if (typeof data === 'string') return data;
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
-      .join(' | ');
-  }
-  return err.message || 'No fue posible completar la operación.';
-}
+const mensaje = (error) => mensajeErrorHttp(error);
 
 export default function PagosComprasPanel({ documentos = [] }) {
   const sesion = useAuthStore((state) => state.session);
@@ -109,16 +102,21 @@ export default function PagosComprasPanel({ documentos = [] }) {
   async function registrar(e) {
     e.preventDefault();
     if (guardando) return;
+    const monto = parseEntero(pago.monto, { min: 1 });
+    if (monto === null || monto > Number(resumen?.saldo_pendiente)) {
+      setError('El monto debe ser un entero mayor a 0 y no superar el saldo pendiente.');
+      return;
+    }
     setGuardando(true);
     setError('');
     setOk('');
     try {
       await registrarPagoCompra(id, {
         tipo_pago: pago.tipo_pago,
-        monto: Number(pago.monto),
+        monto,
         fecha_pago: pago.fecha_pago,
         medio_pago: pago.medio_pago,
-        referencia_comprobante: pago.referencia_comprobante.trim() || null,
+        referencia_comprobante: limpiarTexto(pago.referencia_comprobante, 100) || null,
       });
       setPago((p) => ({ ...p, monto: '', referencia_comprobante: '' }));
       await actualizar();
@@ -135,7 +133,7 @@ export default function PagosComprasPanel({ documentos = [] }) {
     setError('');
     setOk('');
     try {
-      await anularPagoCompra(pagoId, motivo.trim());
+      await anularPagoCompra(pagoId, limpiarTexto(motivo, 500));
       setAnulandoId(null);
       setMotivo('');
       await actualizar();
@@ -262,14 +260,9 @@ export default function PagosComprasPanel({ documentos = [] }) {
                       </label>
                       <label>
                         Monto (CLP)
-                        <input
-                          type="number"
-                          min="1"
-                          max={resumen.saldo_pendiente}
-                          step="1"
+                        <input {...propsEntero({ max: resumen.saldo_pendiente, onValor: (monto) => setPago((p) => ({ ...p, monto })) })}
                           required
                           value={pago.monto}
-                          onChange={(e) => setPago({ ...pago, monto: e.target.value })}
                         />
                       </label>
                       <label>

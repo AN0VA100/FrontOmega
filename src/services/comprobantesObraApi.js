@@ -1,14 +1,8 @@
 import { apiClient } from './apiClient';
+import { MAX_COMPROBANTE, prepararArchivoParaSubir, validarArchivo } from '../utils/sanitize';
 
 export function validarComprobanteLocal(archivo) {
-  if (!archivo) return "Selecciona una foto o un PDF.";
-  if (archivo.size <= 0 || archivo.size > 5 * 1024 * 1024) {
-    return "El archivo debe pesar como máximo 5 MB.";
-  }
-  if (!/\.(jpe?g|png|webp|pdf)$/i.test(archivo.name)) {
-    return "Solo JPG, PNG, WebP o PDF.";
-  }
-  return "";
+  return validarArchivo(archivo, { maxBytes: MAX_COMPROBANTE, pdf: true });
 }
 
 export function abrirComprobanteRuta(rutaComprobante) {
@@ -23,8 +17,17 @@ export function abrirComprobanteRuta(rutaComprobante) {
   throw new Error(`Referencia registrada: ${ruta}`);
 }
 
+/** Sube un comprobante real (imagen comprimida en canvas o PDF, máx. 5 MB) y devuelve su URL. */
+export async function subirComprobanteArchivo(archivo) {
+  const { blob, nombre } = await prepararArchivoParaSubir(archivo, { maxBytes: MAX_COMPROBANTE, pdf: true });
+  const data = new FormData();
+  data.append('archivo', blob, nombre);
+  const response = await apiClient.post('obras/gastos/comprobante/', data, { timeout: 60000 });
+  return response.data.url;
+}
+
 export async function subirComprobanteGasto(gastoId, archivo) {
-  const error = validarComprobanteLocal(archivo);
+  const error = await validarComprobanteLocal(archivo);
   if (error) throw new Error(error);
   const data = new FormData();
   data.append('comprobante', archivo);

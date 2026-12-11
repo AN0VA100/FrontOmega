@@ -3,6 +3,7 @@ import { money, costWork } from './data';
 import { Brand, Tag } from './ui';
 import { useAuthStore } from './stores/useAuthStore';
 import MobileLayout from './components/tecnico/MobileLayout';
+import { propsDecimal, propsHoras } from './utils/sanitize';
 
 function SignaturePad({ value, onSave, disabled }) {
   const canvasRef = useRef(null);
@@ -267,12 +268,9 @@ function TechnicianDemo({ demo, actions, toast, back, isReal }) {
                 </div>
                 <div className="form-field">
                   <label>Cantidad</label>
-                  <input
+                  <input {...propsDecimal()}
                     name="qty"
-                    type="number"
                     className="form-control"
-                    min="1"
-                    step="1"
                     required
                     defaultValue="1"
                     disabled={locked}
@@ -291,14 +289,9 @@ function TechnicianDemo({ demo, actions, toast, back, isReal }) {
               >
                 <div className="form-field">
                   <label>Horas trabajadas</label>
-                  <input
-                    type="number"
+                  <input {...propsHoras({ onValor: setHours })}
                     className="form-control"
-                    step="0.5"
-                    min="0"
-                    max="500"
                     value={hours}
-                    onChange={(e) => setHours(e.target.value)}
                     disabled={locked}
                   />
                 </div>

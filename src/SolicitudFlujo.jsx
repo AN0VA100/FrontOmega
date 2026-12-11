@@ -2,6 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from './services/apiClient';
 import './solicitud-flujo.css';
+import { mensajeErrorHttp } from './utils/httpErrors';
+import {
+  esRutValido,
+  filtrarRut,
+  limpiarMultilinea,
+  limpiarTexto,
+  normalizarRut,
+  parseEntero,
+  propsEntero,
+} from './utils/sanitize';
 
 const items = (data) => (Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : []);
 const pesos = (n) =>
@@ -11,22 +21,7 @@ const pesos = (n) =>
     maximumFractionDigits: 0,
   }).format(Number(n || 0));
 
-function mensajeError(e) {
-  if (e?.response?.status === 401) return 'Tu sesión ha vencido. Inicia sesión nuevamente.';
-  if (e?.response?.status === 403) return 'Tu perfil no tiene permiso para realizar esta operación.';
-  const d = e?.response?.data;
-  if (typeof d?.detail === 'string') return d.detail;
-  if (d && typeof d === 'object') {
-    return Object.entries(d)
-      .map(
-        ([k, v]) =>
-          (k === 'non_field_errors' ? '' : `${k}: `) +
-          (Array.isArray(v) ? v.join(', ') : String(v))
-      )
-      .join(' · ');
-  }
-  return e?.message || 'No se pudo completar la operación.';
-}
+const mensajeError = (error) => mensajeErrorHttp(error);
 
 const etapas = [
   ['Cliente', 'id_cliente'],
@@ -254,8 +249,8 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
       }
       ejecutar('cliente', { id_cliente: Number(clienteExistente) }, 'Cliente asociado correctamente.');
     } else {
-      const rutNormalizado = rut.replace(/\./g, '').trim().toUpperCase();
-      if (!/^\d{7,8}-[\dK]$/.test(rutNormalizado)) {
+      const rutNormalizado = normalizarRut(rut);
+      if (!esRutValido(rutNormalizado)) {
         setError('El RUT debe tener formato 12345678-9.');
         return;
       }
@@ -263,8 +258,8 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
         'cliente',
         {
           rut: rutNormalizado,
-          razon_social: razonSocial.trim(),
-          giro: giro.trim(),
+          razon_social: limpiarTexto(razonSocial, 200),
+          giro: limpiarTexto(giro, 150),
         },
         'Cliente asociado correctamente.'
       );
@@ -273,8 +268,8 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
 
   function crearPresupuesto(event) {
     event.preventDefault();
-    const total = Number(monto);
-    if (!Number.isSafeInteger(total) || total <= 0 || total > 2147483647) {
+    const total = parseEntero(monto, { min: 1 });
+    if (total === null) {
       setError('El presupuesto debe ser un monto válido en pesos, mayor que cero.');
       return;
     }
@@ -299,7 +294,7 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
     setError('');
     setConfirmacion({
       accion: 'confirmar-presupuesto',
-      datos: { confirmado_por_cliente: true, observacion: observacion.trim() },
+      datos: { confirmado_por_cliente: true, observacion: limpiarMultilinea(observacion, 500) },
       mensajeExito: 'Aprobación registrada.',
       titulo: 'Registrar aprobación del cliente',
       descripcionVisible: `Marcarás como aprobado el presupuesto #${solicitud.id_presupuesto}.`,
@@ -318,7 +313,7 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
     setConfirmacion({
       accion: 'obra',
       datos: {
-        tipo_servicio: tipoServicio.trim(),
+        tipo_servicio: limpiarTexto(tipoServicio, 100),
         id_tecnico: null,
       },
       mensajeExito: 'Obra creada correctamente. Puedes gestionarla desde Obras y Técnicos.',
@@ -436,7 +431,7 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
                     id="sf-rut"
                     className="form-control"
                     value={rut}
-                    onChange={(e) => setRut(e.target.value)}
+                    onChange={(e) => setRut(filtrarRut(e.target.value))}
                     required
                     placeholder="12345678-9"
                     maxLength={12}
@@ -500,15 +495,10 @@ export default function SolicitudFlujo({ solicitud, onActualizada, habilitado = 
           <form onSubmit={crearPresupuesto}>
             <div className="form-field">
               <label htmlFor="sf-monto">Monto estimado en CLP *</label>
-              <input
+              <input {...propsEntero({ onValor: setMonto })}
                 id="sf-monto"
                 className="form-control"
-                type="number"
-                step="1"
-                min="1"
-                max="2147483647"
                 value={monto}
-                onChange={(e) => setMonto(e.target.value)}
                 placeholder="Ej.: 150000"
                 required
               />

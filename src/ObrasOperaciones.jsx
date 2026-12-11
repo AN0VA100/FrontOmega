@@ -9,6 +9,15 @@ import {
   registrarHojaServicio,
   descargarPDFHojaServicio,
 } from "./services/obrasApi";
+import { mensajeErrorHttp } from "./utils/httpErrors";
+import {
+  parseDecimal,
+  parseEntero,
+  parseHoras,
+  propsDecimal,
+  propsEntero,
+  propsHoras,
+} from "./utils/sanitize";
 
 const EDITAN_TERRENO = ["Administrador General", "Administración", "Supervisor de Obras", "Técnico"];
 const EGRESAN_MATERIAL = ["Administrador General", "Bodega/Logística", "Técnico"];
@@ -47,32 +56,14 @@ async function obtenerArticulosDisponibles() {
     return await getArticulos();
   } catch (err) {
     if (err?.response?.status === 403) {
-      const { data } = await apiClient.get("logistica/lookups/articulos/");
-      const lista = Array.isArray(data) ? data : data?.results || [];
-      return lista.map((a) => ({
-        ...a,
-        precio_lista_vigente: a.ultimo_costo ?? 0,
-      }));
+      const { data } = await apiClient.get("logistica/lookups/articulos-activos/");
+      return data;
     }
     throw err;
   }
 }
 
-function textoError(error) {
-  const status = error?.response?.status;
-  const data = error?.response?.data;
-  if (status === 401) return "La sesión ha vencido. Vuelve a iniciar sesión.";
-  if (status === 403) return "Tu perfil no tiene autorización para realizar esta acción.";
-  if (Array.isArray(data?.errores)) return data.errores.join(" · ");
-  if (typeof data?.detail === "string") return data.detail;
-  if (data && typeof data === "object" && !(data instanceof Blob)) {
-    return Object.entries(data)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
-      .join(" · ")
-      .slice(0, 550);
-  }
-  return error?.message || "No fue posible completar la operación.";
-}
+const textoError = (error) => mensajeErrorHttp(error);
 
 function fechaHora(valor) {
   if (!valor) return "—";
@@ -189,6 +180,7 @@ function FirmaCliente({ firma, onFirma, disabled }) {
 export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
   const rol = sesion?.nombre_rol || sesion?.claims?.nombre_rol || "";
   const puedeTerreno = EDITAN_TERRENO.includes(rol);
+  const verCostos = rol !== "Técnico";
   const puedeEgresar = EGRESAN_MATERIAL.includes(rol);
   const puedeLeerCardex = CONSULTAN_CARDEX.includes(rol);
   const obraCerrada = obra.estado === "Finalizada" || obra.estado === "Cancelada";
@@ -287,17 +279,12 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
     }
     const formulario = event.currentTarget;
     const form = new FormData(formulario);
-    const cantidad = Number(form.get("cantidad_horas"));
-    const precio = Number(form.get("costo_hora"));
-    if (
-      !Number.isFinite(cantidad) ||
-      cantidad <= 0 ||
-      cantidad > 999.99 ||
-      Math.abs(Math.round(cantidad * 100) / 100 - cantidad) > 0.000001 ||
-      !Number.isSafeInteger(precio) ||
-      precio < 0
-    ) {
-      setErrorOperacion("Revisa la cantidad de horas y el costo por hora en pesos.");
+    const cantidad = parseHoras(form.get("cantidad_horas"));
+    // Vacío = el servidor usa la tarifa de la obra; un Técnico nunca envía tarifa.
+    const textoCosto = verCostos ? String(form.get("costo_hora") ?? "").trim() : "";
+    const precio = textoCosto === "" ? undefined : parseEntero(textoCosto);
+    if (cantidad === null || precio === null) {
+      setErrorOperacion("Ingresa entre 0,1 y 24 horas por jornada y un costo por hora entero en pesos.");
       return;
     }
     setGuardando("horas");
@@ -308,7 +295,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
         id_obra: obra.id,
         id_tecnico: obra.id_tecnico,
         cantidad_horas: cantidad.toFixed(2),
-        costo_hora: precio,
+        ...(precio !== undefined ? { costo_hora: precio } : {}),
       });
       formulario.reset();
       setAviso("Horas de trabajo registradas.");
@@ -352,14 +339,8 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
     const validos = [];
     for (const [indice, fila] of filasMaterial.entries()) {
       const articulo = articulosPorId.get(Number(fila.articuloId));
-      const cantidad = Number(fila.cantidad);
-      if (
-        !fila.articuloId ||
-        !articulo ||
-        !Number.isFinite(cantidad) ||
-        cantidad <= 0 ||
-        Math.abs(Math.round(cantidad * 100) / 100 - cantidad) > 0.000001
-      ) {
+      const cantidad = parseDecimal(fila.cantidad);
+      if (!fila.articuloId || !articulo || cantidad === null) {
         setErrorOperacion(
           `Revisa la fila ${indice + 1}: selecciona un artículo y una cantidad positiva de hasta dos decimales.`
         );
@@ -607,7 +588,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
         <div className="card" style={{ boxShadow: "none" }}>
           <h3>1. Horas trabajadas</h3>
           <p className="helper">
-            Registra las horas realizadas por el técnico asignado y su costo unitario.
+            Registra las horas realizadas por el técnico asignado{verCostos ? " y su costo unitario" : ""}.
           </p>
           {puedeTerreno && !obraCerrada && (
             <form onSubmit={guardarHoras}>
@@ -621,28 +602,24 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                   <input
                     id="hora-cantidad"
                     className="form-control"
-                    type="number"
+                    {...propsHoras()}
                     name="cantidad_horas"
-                    min="0.01"
-                    max="999.99"
-                    step="0.01"
                     placeholder="Ej.: 2.5"
                     required
                   />
                 </div>
-                <div className="form-field">
-                  <label htmlFor="hora-costo">Costo por hora (CLP) *</label>
-                  <input
-                    id="hora-costo"
-                    className="form-control"
-                    type="number"
-                    name="costo_hora"
-                    min="0"
-                    step="1"
-                    placeholder="Ej.: 15000"
-                    required
-                  />
-                </div>
+                {verCostos && (
+                  <div className="form-field">
+                    <label htmlFor="hora-costo">Costo por hora (CLP, opcional)</label>
+                    <input
+                      id="hora-costo"
+                      className="form-control"
+                      {...propsEntero()}
+                      name="costo_hora"
+                      placeholder={`Tarifa de la obra: ${obra.costo_hora_tecnico ?? 15000}`}
+                    />
+                  </div>
+                )}
               </div>
               <button
                 type="submit"
@@ -666,8 +643,8 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                   <tr>
                     <th>Técnico</th>
                     <th>Horas</th>
-                    <th>Costo por hora</th>
-                    <th>Subtotal</th>
+                    {verCostos && <th>Costo por hora</th>}
+                    {verCostos && <th>Subtotal</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -675,8 +652,10 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                     <tr key={h.id}>
                       <td>#{h.id_tecnico}</td>
                       <td>{decimalCantidad(h.cantidad_horas)}</td>
-                      <td>{money(h.costo_hora)}</td>
-                      <td>{money(Math.round(Number(h.cantidad_horas) * Number(h.costo_hora)))}</td>
+                      {verCostos && <td>{money(h.costo_hora)}</td>}
+                      {verCostos && (
+                        <td>{money(Math.round(Number(h.cantidad_horas) * Number(h.costo_hora)))}</td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -756,9 +735,9 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                         </label>
                         <input
                           id={`egreso-cantidad-${fila.filaId}`}
-                          type="number"
-                          min="0.01"
-                          step="0.01"
+                          {...propsDecimal({
+                            onValor: (cantidad) => cambiarFilaMaterial(fila.filaId, { cantidad }),
+                          })}
                           className="form-control"
                           required
                           disabled={!!guardando}
@@ -771,9 +750,6 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                               : undefined
                           }
                           value={fila.cantidad}
-                          onChange={(e) =>
-                            cambiarFilaMaterial(fila.filaId, { cantidad: e.target.value })
-                          }
                         />
                         {articulo && (
                           <span
@@ -795,7 +771,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                         )}
                       </div>
                     </div>
-                    {articulo && (
+                    {verCostos && articulo && (
                       <p className="helper" style={{ marginTop: 0 }}>
                         Valor de referencia:{" "}
                         <strong>{money(articulo.precio_lista_vigente)}</strong> por{" "}
@@ -854,7 +830,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                   <tr>
                     <th>Artículo</th>
                     <th>Cantidad</th>
-                    <th>Valor unitario</th>
+                    {verCostos && <th>Valor unitario</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -866,7 +842,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                           `#${m.id_articulo}`}
                       </td>
                       <td>{decimalCantidad(m.cantidad)}</td>
-                      <td>{money(m.precio_unitario)}</td>
+                      {verCostos && <td>{money(m.precio_unitario)}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -897,6 +873,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                 id="obra-foto"
                 className="form-control"
                 type="url"
+                maxLength={500}
                 placeholder="https://..."
                 value={rutaFoto}
                 onChange={(e) => {

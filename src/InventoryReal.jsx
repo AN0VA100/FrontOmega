@@ -13,25 +13,10 @@ import {
 } from "./services/logisticaApi";
 
 import { money } from "./data";
+import { mensajeErrorHttp } from "./utils/httpErrors";
+import { limpiarTexto, parseDecimal, parseEntero, propsDecimal, propsEntero } from "./utils/sanitize";
 
-function getError(error) {
-  const data = error.response?.data;
-
-  if (typeof data === "string") return data;
-  if (data?.detail) return String(data.detail);
-
-  if (data && typeof data === "object") {
-    return Object.entries(data)
-      .map(([campo, mensaje]) =>
-        `${campo}: ${Array.isArray(mensaje)
-          ? mensaje.join(", ")
-          : String(mensaje)}`
-      )
-      .join(" | ");
-  }
-
-  return error.message || "Error de conexión.";
-}
+const getError = (error) => mensajeErrorHttp(error);
 
 export default function InventoryReal({ role }) {
   const [articulos, setArticulos] = useState([]);
@@ -52,6 +37,8 @@ export default function InventoryReal({ role }) {
     "Bodega / Logística"
   ].includes(role);
  
+  const puedeFijarPrecio = !["Bodega / Logística", "Bodega/Logística"].includes(role);
+
   const canRegisterMovement = [
   "Administrador General",
   "Bodega / Logística",
@@ -111,31 +98,32 @@ async function handleCreate(event) {
 
     const form = new FormData(event.currentTarget);
 
+    const stockMinimo = parseDecimal(form.get("stock_minimo") || "0", { min: 0 });
+    const precioLista = puedeFijarPrecio
+      ? parseEntero(form.get("precio_lista_vigente") || "0")
+      : null;
+
     const payload = {
-      codigo_interno: String(
-        form.get("codigo_interno") || ""
-      ).trim(),
-
-      nombre: String(
-        form.get("nombre") || ""
-      ).trim(),
-
-      categoria: String(
-        form.get("categoria") || ""
-      ).trim(),
-
-      unidad_medida: String(
-        form.get("unidad_medida") || ""
-      ).trim(),
-
-      stock_minimo: String(
-        form.get("stock_minimo") || "0"
-      ),
-
-      precio_lista_vigente: Number(
-        form.get("precio_lista_vigente") || 0
-      )
+      codigo_interno: limpiarTexto(form.get("codigo_interno"), 50),
+      nombre: limpiarTexto(form.get("nombre"), 200),
+      categoria: limpiarTexto(form.get("categoria"), 100),
+      unidad_medida: limpiarTexto(form.get("unidad_medida"), 20),
+      stock_minimo: String(stockMinimo),
+      // Bodega no fija precios: el backend deja 0 hasta que exista una compra.
+      ...(puedeFijarPrecio ? { precio_lista_vigente: precioLista } : {}),
     };
+
+    if (
+      !payload.codigo_interno ||
+      !payload.nombre ||
+      !payload.categoria ||
+      !payload.unidad_medida ||
+      stockMinimo === null ||
+      (puedeFijarPrecio && precioLista === null)
+    ) {
+      setError("Completa los campos del artículo con valores válidos.");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -156,57 +144,6 @@ async function handleCreate(event) {
     } finally {
       setSaving(false);
     }
-
-async function handleIngreso(event) {
-  event.preventDefault();
-
-  if (savingMovement || !canRegisterMovement) return;
-
-  const form = event.currentTarget;
-  const values = new FormData(form);
-
-  const articuloId = Number(values.get("id_articulo"));
-  const cantidad = Number(values.get("cantidad"));
-  const precio = Number(values.get("precio_unitario"));
-
-  if (
-    !Number.isInteger(articuloId) ||
-    articuloId <= 0 ||
-    !Number.isFinite(cantidad) ||
-    cantidad <= 0 ||
-    !Number.isInteger(precio) ||
-    precio < 0
-  ) {
-    setError("Revisa el artículo, la cantidad y el precio.");
-    return;
-  }
-
-  const payload = {
-    id_articulo: articuloId,
-    tipo_movimiento: "Ingreso",
-    cantidad: cantidad.toFixed(2),
-    precio_unitario: precio,
-    client_uuid: crypto.randomUUID()
-  };
-
-  setSavingMovement(true);
-  setError("");
-  setSuccess("");
-
-  try {
-    await createMovimiento(payload);
-
-    setSuccess("Ingreso registrado correctamente en Cardex.");
-
-    form.reset();
-
-    await cargarArticulos();
-  } catch (err) {
-    setError(getError(err));
-  } finally {
-    setSavingMovement(false);
-  }}
-
   }
 
 async function handleIngreso(event) {
@@ -218,16 +155,14 @@ async function handleIngreso(event) {
   const values = new FormData(form);
 
   const articuloId = Number(values.get("id_articulo"));
-  const cantidad = Number(values.get("cantidad"));
-  const precio = Number(values.get("precio_unitario"));
+  const cantidad = parseDecimal(values.get("cantidad"));
+  const precio = parseEntero(values.get("precio_unitario"));
 
   if (
     !Number.isInteger(articuloId) ||
     articuloId <= 0 ||
-    !Number.isFinite(cantidad) ||
-    cantidad <= 0 ||
-    !Number.isInteger(precio) ||
-    precio < 0
+    cantidad === null ||
+    precio === null
   ) {
     setError("Revisa el artículo, la cantidad y el precio.");
     return;
@@ -341,29 +276,25 @@ async function handleIngreso(event) {
 
               <div className="form-field">
                 <label>Stock mínimo</label>
-                <input
+                <input {...propsDecimal()}
                   className="form-control"
                   name="stock_minimo"
-                  type="number"
-                  min="0"
-                  step="0.01"
                   defaultValue="5"
                   required
                 />
               </div>
 
+              {puedeFijarPrecio && (
               <div className="form-field">
                 <label>Precio de lista (CLP)</label>
-                <input
+                <input {...propsEntero()}
                   className="form-control"
                   name="precio_lista_vigente"
-                  type="number"
-                  min="0"
-                  step="1"
                   defaultValue="15000"
                   required
                 />
               </div>
+              )}
             </div>
 
             <p className="helper">
@@ -415,12 +346,9 @@ async function handleIngreso(event) {
 
         <div className="form-field">
           <label>Cantidad de ingreso</label>
-          <input
+          <input {...propsDecimal()}
             className="form-control"
             name="cantidad"
-            type="number"
-            min="0.01"
-            step="0.01"
             defaultValue="10"
             required
           />
@@ -428,12 +356,9 @@ async function handleIngreso(event) {
 
         <div className="form-field">
           <label>Precio unitario (CLP)</label>
-          <input
+          <input {...propsEntero()}
             className="form-control"
             name="precio_unitario"
-            type="number"
-            min="0"
-            step="1"
             defaultValue="15000"
             required
           />

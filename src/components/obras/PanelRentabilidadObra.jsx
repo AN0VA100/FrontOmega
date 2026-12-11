@@ -8,6 +8,8 @@ import {
 import './panel-rentabilidad-obra.css';
 import ComprobanteInput from './ComprobanteInput';
 import ComprobanteAcciones from './ComprobanteAcciones';
+import { mensajeErrorHttp } from '../../utils/httpErrors';
+import { limpiarTexto, parseEntero, propsEntero } from '../../utils/sanitize';
 
 const CLP = (n) =>
   n == null
@@ -29,16 +31,7 @@ const CATEGORIAS = [
   { value: 'OTRO', label: 'Otro gasto directo' },
 ];
 
-const descripcionError = (error) => {
-  const d = error?.response?.data;
-  if (typeof d?.detail === 'string') return d.detail;
-  if (d && typeof d === 'object') {
-    return Object.entries(d)
-      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
-      .join(' · ');
-  }
-  return error?.message || 'No fue posible completar la operación.';
-};
+const descripcionError = (error) => mensajeErrorHttp(error);
 
 const fechaLocal = () => {
   const d = new Date();
@@ -116,11 +109,9 @@ export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' 
 
   async function registrar(event) {
     event.preventDefault();
-    if (
-      !formulario.descripcion.trim() ||
-      Number(formulario.monto) <= 0 ||
-      !Number.isSafeInteger(Number(formulario.monto))
-    ) {
+    const monto = parseEntero(formulario.monto, { min: 1 });
+    const descripcion = limpiarTexto(formulario.descripcion, 255);
+    if (descripcion.length < 3 || monto === null || !formulario.fecha_gasto) {
       setError('Ingresa una descripción y un monto entero positivo en pesos chilenos.');
       return;
     }
@@ -131,11 +122,11 @@ export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' 
     try {
       await rendirGastoObra(obraId, {
         categoria: formulario.categoria,
-        descripcion: formulario.descripcion.trim(),
-        monto: Number(formulario.monto),
+        descripcion,
+        monto,
         fecha_gasto: formulario.fecha_gasto,
-        numero_documento: formulario.numero_documento.trim() || null,
-        ruta_comprobante: formulario.ruta_comprobante.trim() || null,
+        numero_documento: limpiarTexto(formulario.numero_documento, 50) || null,
+        ruta_comprobante: limpiarTexto(formulario.ruta_comprobante, 500) || null,
       });
       await recargar();
       setFormulario(formularioInicial());
@@ -329,13 +320,9 @@ export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' 
               <div className="rent-form-row">
                 <label>
                   Monto (CLP)
-                  <input
+                  <input {...propsEntero({ onValor: (monto) => setFormulario((x) => ({ ...x, monto })) })}
                     required
-                    type="number"
-                    min="1"
-                    step="1"
                     value={formulario.monto}
-                    onChange={(e) => setFormulario((x) => ({ ...x, monto: e.target.value }))}
                   />
                 </label>
                 <label>

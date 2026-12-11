@@ -1,17 +1,32 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   TIPOS_COTIZACION,
   consultarPresupuesto,
+  listarPresupuestos,
+  crearPresupuesto,
+  actualizarPresupuesto,
   agregarPartida,
   borrarPartida,
-  sugerirPrecio,
   aprobarYCrearObra,
   buscarArticulosActivos,
   buscarTecnicos,
   normalizarLista,
   mensajeApi,
 } from '../../services/cotizadorApi';
+import { useAuthStore } from '../../stores/useAuthStore';
+import {
+  MAX_CLP,
+  MAX_PRECIO_NETO,
+  limpiarTexto,
+  parseDecimal,
+  parseEntero,
+  propsDecimal,
+  propsEntero,
+} from '../../utils/sanitize';
 import './cotizador-inteligente.css';
+
+const EDITORES = ['Administrador General', 'Administración', 'Supervisor de Obras'];
+const APROBADORES = ['Administrador General', 'Administración'];
 
 const clp = (n) =>
   new Intl.NumberFormat('es-CL', {
@@ -20,183 +35,357 @@ const clp = (n) =>
     maximumFractionDigits: 0,
   }).format(Number(n || 0));
 
-const numero = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0);
-
 const vencimientoDefault = () => {
   const d = new Date();
   d.setDate(d.getDate() + 30);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
+// Redondeo al par más cercano, igual que round() sobre Decimal en el backend.
+const dividir = (numerador, divisor) => {
+  const base = Math.floor(numerador / divisor);
+  const doble = (numerador - base * divisor) * 2;
+  if (doble > divisor) return base + 1;
+  if (doble < divisor) return base;
+  return base % 2 === 0 ? base : base + 1;
+};
+const subtotal = (p) => dividir(Math.round(Number(p.cantidad) * 100) * p.costo, 100);
+
+const partidaVacia = () => ({
+  tipo_item: 'MATERIAL',
+  articulo: '',
+  descripcion: '',
+  cantidad: '1',
+  costo: '',
+});
+
+const desdeServidor = (d) => ({
+  key: `s${d.id}`,
+  id: d.id,
+  tipo_item: d.tipo_item,
+  articulo: d.articulo ?? null,
+  descripcion: d.articulo_nombre || d.descripcion,
+  cantidad: String(d.cantidad),
+  costo: Number(d.costo_unitario_estimado || 0),
+});
+
+const mismaPartida = (detalle, p) =>
+  detalle.tipo_item === p.tipo_item &&
+  (detalle.articulo ?? null) === p.articulo &&
+  Number(detalle.cantidad) === Number(p.cantidad) &&
+  Number(detalle.costo_unitario_estimado) === p.costo &&
+  (p.articulo !== null || detalle.descripcion === p.descripcion);
+
+// Sin respuesta o 5xx: no sabemos si el servidor alcanzó a guardar.
+const resultadoIncierto = (e) => !e?.response || e.response.status >= 500;
+
+export default function CotizadorInteligente({
+  presupuestoId = null,
+  clientes = [],
+  estadoExterno,
+  onGuardado,
+  onAprobado,
+}) {
+  const sesion = useAuthStore((s) => s.session);
+  const rol = sesion?.nombre_rol || sesion?.claims?.nombre_rol || '';
+
+  const idRef = useRef(presupuestoId);
+  const secuencia = useRef(0);
+  const creacionInciertaRef = useRef(null);
+  const partidaInciertaRef = useRef(false);
+  const seccionRef = useRef(null);
+
   const [presupuesto, setPresupuesto] = useState(null);
+  const [idCliente, setIdCliente] = useState('');
+  const [precioNeto, setPrecioNeto] = useState('0');
+  const [margen, setMargen] = useState('30');
+  const [imprevistos, setImprevistos] = useState('5');
+  const [costoHoraTecnico, setCostoHoraTecnico] = useState('15000');
+  const [partidas, setPartidas] = useState([]);
+  const [porEliminar, setPorEliminar] = useState([]);
+  const [sucio, setSucio] = useState(false);
+  const [partida, setPartida] = useState(partidaVacia);
+  const [editandoKey, setEditandoKey] = useState(null);
+
   const [articulos, setArticulos] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState('');
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
-  const [previsualizacion, setPrevisualizacion] = useState(null);
-  const [partida, setPartida] = useState({
-    tipo_item: 'MATERIAL',
-    articulo: '',
-    descripcion: '',
-    cantidad: '1',
-    costo_unitario_estimado: '',
-  });
-  const [margen, setMargen] = useState('30');
-  const [imprevistos, setImprevistos] = useState('5');
   const [tipoServicio, setTipoServicio] = useState('Mantención');
   const [tecnicoId, setTecnicoId] = useState('');
-  const [fechaVencimiento, setFechaVencimiento] = useState(vencimientoDefault());
+  const [fechaVencimiento, setFechaVencimiento] = useState(vencimientoDefault);
 
-  const recargar = useCallback(async () => {
-    const actual = await consultarPresupuesto(presupuestoId);
-    setPresupuesto(actual);
-    return actual;
-  }, [presupuestoId]);
+  const aplicarServidor = (p) => {
+    setPresupuesto(p);
+    setIdCliente(String(p.id_cliente));
+    setPrecioNeto(String(p.precio_venta_neto ?? 0));
+    setMargen(String(Number(p.margen_objetivo_porcentaje ?? 30)));
+    setImprevistos(String(Number(p.factor_imprevistos_porcentaje ?? 5)));
+    setCostoHoraTecnico(String(Number(p.costo_hora_tecnico ?? 15000)));
+    setPartidas((p.detalles || []).map(desdeServidor));
+    setPorEliminar([]);
+    setSucio(false);
+  };
 
+  // El componente se remonta (key) al cambiar de presupuesto.
   useEffect(() => {
     let activo = true;
-    setCargando(true);
-    setError('');
-    setAviso('');
-    setPrevisualizacion(null);
     Promise.allSettled([
-      consultarPresupuesto(presupuestoId),
+      idRef.current ? consultarPresupuesto(idRef.current) : Promise.resolve(null),
       buscarArticulosActivos(),
       buscarTecnicos(),
     ]).then(([p, a, t]) => {
       if (!activo) return;
-      if (p.status === 'fulfilled') {
-        setPresupuesto(p.value);
-        setMargen(String(p.value.margen_objetivo_porcentaje ?? 30));
-        setImprevistos(String(p.value.factor_imprevistos_porcentaje ?? 5));
-      } else {
-        setError(mensajeApi(p.reason));
-      }
+      if (p.status === 'rejected') setError(mensajeApi(p.reason));
+      else if (p.value) aplicarServidor(p.value);
       if (a.status === 'fulfilled') setArticulos(normalizarLista(a.value));
+      else setError(`No se pudo cargar el catálogo: ${mensajeApi(a.reason)}`);
       if (t.status === 'fulfilled') setTecnicos(normalizarLista(t.value));
       setCargando(false);
     });
     return () => {
       activo = false;
     };
-  }, [presupuestoId]);
+  }, []);
 
-  const hacer = async (accion, operacion, mensaje) => {
-    if (ocupado) return null;
-    setOcupado(accion);
+  // Aprobado o rechazado desde la tabla mientras el cotizador está abierto.
+  useEffect(() => {
+    if (estadoExterno && presupuesto && estadoExterno !== presupuesto.estado) {
+      consultarPresupuesto(presupuesto.id)
+        .then(aplicarServidor)
+        .catch((e) => setError(mensajeApi(e)));
+    }
+  }, [estadoExterno]);
+
+  useEffect(() => {
+    if (!cargando && !presupuestoId) seccionRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [cargando]);
+
+  const editable = EDITORES.includes(rol) && (!presupuesto || presupuesto.estado === 'Pendiente');
+
+  const costoTotal = partidas.reduce((total, p) => total + subtotal(p), 0);
+  const precio = Number(precioNeto || 0);
+  const utilidad = precio - costoTotal;
+  const margenReal = precio > 0 ? (utilidad / precio) * 100 : costoTotal > 0 ? -100 : 0;
+  const semaforo = margenReal < 15 ? 'ROJO' : margenReal < 25 ? 'AMARILLO' : 'VERDE';
+  const iva = dividir(precio * 19, 100);
+  const margenC = Math.round(Number(margen || 0) * 100);
+  const sugerido =
+    margenC < 10000
+      ? dividir(costoTotal * (10000 + Math.round(Number(imprevistos || 0) * 100)), 10000 - margenC)
+      : 0;
+
+  const cambiar = (setter) => (valor) => {
+    setter(valor);
+    setSucio(true);
+  };
+
+  const limpiarFormulario = () => {
+    setPartida(partidaVacia());
+    setEditandoKey(null);
+  };
+
+  const agregar = (event) => {
+    event.preventDefault();
+    if (!editable || ocupado) return;
+    const esMaterial = partida.tipo_item === 'MATERIAL';
+    const articulo = esMaterial ? articulos.find((x) => String(x.id) === partida.articulo) : null;
+    const cantidad = parseDecimal(partida.cantidad);
+    let costo = esMaterial && partida.costo === '' ? 0 : parseEntero(partida.costo);
+    const descripcion = esMaterial ? articulo?.nombre : limpiarTexto(partida.descripcion, 255);
+
+    if (esMaterial && !articulo) return setError('Selecciona un artículo.');
+    if (!descripcion) return setError('Escribe una descripción.');
+    if (cantidad === null) return setError('La cantidad debe ser mayor a 0, con máximo 2 decimales.');
+    if (costo === null) return setError('El costo unitario debe ser un entero en pesos (0 o más).');
+    // El backend reemplaza un costo 0 en materiales por el último costo registrado.
+    if (esMaterial && costo === 0) costo = Number(articulo.ultimo_costo || 0);
+
+    const anterior = partidas.find((p) => p.key === editandoKey);
+    const nueva = {
+      key: `n${++secuencia.current}-${Date.now()}`,
+      id: null,
+      tipo_item: partida.tipo_item,
+      articulo: articulo ? Number(articulo.id) : null,
+      descripcion,
+      cantidad: cantidad.toFixed(2),
+      costo,
+    };
+    const lista = anterior
+      ? partidas.map((p) => (p.key === anterior.key ? nueva : p))
+      : [...partidas, nueva];
+    if (lista.reduce((t, p) => t + subtotal(p), 0) > MAX_CLP) {
+      return setError('El costo total supera el máximo permitido.');
+    }
+    // No existe PATCH de partidas: editar equivale a borrar y volver a crear.
+    if (anterior?.id) setPorEliminar((ids) => [...ids, anterior.id]);
+    setPartidas(lista);
+    setSucio(true);
+    setError('');
+    setAviso('');
+    limpiarFormulario();
+  };
+
+  const editar = (p) => {
+    setEditandoKey(p.key);
+    setPartida({
+      tipo_item: p.tipo_item,
+      articulo: p.articulo ? String(p.articulo) : '',
+      descripcion: p.descripcion,
+      cantidad: String(Number(p.cantidad)),
+      costo: String(p.costo),
+    });
+  };
+
+  const quitar = (p) => {
+    if (p.id) setPorEliminar((ids) => [...ids, p.id]);
+    setPartidas((lista) => lista.filter((x) => x.key !== p.key));
+    setSucio(true);
+    if (editandoKey === p.key) limpiarFormulario();
+  };
+
+  // Crea la cabecera una sola vez, incluso si la respuesta anterior se perdió.
+  const asegurarCabecera = async (cabecera) => {
+    if (!idRef.current && creacionInciertaRef.current) {
+      const { antes, enviado } = creacionInciertaRef.current;
+      const candidatos = normalizarLista(await listarPresupuestos()).filter(
+        (p) =>
+          !antes.has(p.id) &&
+          p.estado === 'Pendiente' &&
+          Number(p.id_cliente) === enviado.id_cliente &&
+          Number(p.precio_venta_neto) === enviado.precio_venta_neto &&
+          !p.detalles?.length
+      );
+      if (candidatos.length > 1) {
+        throw new Error('Hay varios presupuestos nuevos iguales. Revisa la tabla y abre el correcto.');
+      }
+      if (candidatos.length === 1) idRef.current = candidatos[0].id;
+      creacionInciertaRef.current = null;
+    }
+    if (idRef.current) {
+      await actualizarPresupuesto(idRef.current, cabecera);
+      return;
+    }
+    const antes = new Set(normalizarLista(await listarPresupuestos()).map((p) => p.id));
+    try {
+      const nuevo = await crearPresupuesto({ ...cabecera, estado: 'Pendiente' });
+      idRef.current = nuevo.id;
+    } catch (e) {
+      if (resultadoIncierto(e)) creacionInciertaRef.current = { antes, enviado: cabecera };
+      throw e;
+    }
+  };
+
+  const guardar = async () => {
+    if (!editable || ocupado) return;
+    const cliente = parseEntero(idCliente, { min: 1 });
+    const neto = parseEntero(precioNeto, { max: MAX_PRECIO_NETO });
+    const objetivo = parseDecimal(margen, { min: 0, max: 94.99 });
+    const factor = parseDecimal(imprevistos, { min: 0, max: 100 });
+    const costoHora = parseEntero(costoHoraTecnico, { min: 0, max: 10000000 });
+    if (!cliente) return setError('Selecciona el cliente mandante.');
+    if (neto === null) return setError('Ingresa un precio de venta neto válido en pesos.');
+    if (costoHora === null) return setError('La tarifa por hora del técnico debe ser un entero en pesos (>= 0).');
+    if (objetivo === null || factor === null) {
+      return setError('Margen: de 0 a 94,99%. Imprevistos: de 0 a 100%.');
+    }
+    if (editandoKey || partida.articulo || partida.descripcion.trim()) {
+      return setError('Tienes un ítem sin confirmar: agrégalo a la lista o descártalo antes de guardar.');
+    }
+
+    setOcupado('guardar');
+    setError('');
+    setAviso('');
+    let lista = [...partidas];
+    try {
+      await asegurarCabecera({
+        id_cliente: cliente,
+        precio_venta_neto: neto,
+        margen_objetivo_porcentaje: objetivo.toFixed(2),
+        factor_imprevistos_porcentaje: factor.toFixed(2),
+        costo_hora_tecnico: costoHora,
+      });
+      const id = idRef.current;
+
+      for (const idPartida of porEliminar) {
+        try {
+          await borrarPartida(idPartida);
+        } catch (e) {
+          if (e?.response?.status !== 404) throw e;
+        }
+        setPorEliminar((ids) => ids.filter((x) => x !== idPartida));
+      }
+
+      if (partidaInciertaRef.current) {
+        const { detalles = [] } = await consultarPresupuesto(id);
+        const usados = new Set([...lista.map((p) => p.id), ...porEliminar]);
+        lista = lista.map((p) => {
+          const hallado = !p.id && detalles.find((d) => !usados.has(d.id) && mismaPartida(d, p));
+          if (!hallado) return p;
+          usados.add(hallado.id);
+          return { ...p, id: hallado.id };
+        });
+        setPartidas(lista);
+        partidaInciertaRef.current = false;
+      }
+
+      for (const p of lista.filter((x) => !x.id)) {
+        try {
+          const creada = await agregarPartida(id, {
+            tipo_item: p.tipo_item,
+            cantidad: p.cantidad,
+            costo_unitario_estimado: p.costo,
+            ...(p.articulo ? { articulo: p.articulo } : { descripcion: p.descripcion }),
+          });
+          lista = lista.map((x) => (x.key === p.key ? { ...x, id: creada.id } : x));
+          setPartidas(lista);
+        } catch (e) {
+          if (resultadoIncierto(e)) partidaInciertaRef.current = true;
+          throw e;
+        }
+      }
+
+      aplicarServidor(await consultarPresupuesto(id));
+      setAviso(`Presupuesto #${id} guardado.`);
+    } catch (e) {
+      setError(
+        idRef.current
+          ? `Presupuesto #${idRef.current} guardado solo en parte: ${mensajeApi(e)} Pulsa «Guardar» para completar; no se duplicará lo ya registrado.`
+          : mensajeApi(e)
+      );
+    } finally {
+      setOcupado('');
+      if (idRef.current) onGuardado?.(idRef.current);
+    }
+  };
+
+  const aprobar = async (event) => {
+    event.preventDefault();
+    if (ocupado || sucio || !presupuesto) return;
+    if (!window.confirm('¿Aprobar este presupuesto y generar la Obra y Cuenta por Cobrar?')) return;
+    setOcupado('aprobar');
     setError('');
     setAviso('');
     try {
-      const respuesta = await operacion();
-      await recargar();
-      setAviso(mensaje);
-      return respuesta;
+      const res = await aprobarYCrearObra(presupuesto.id, {
+        tipo_servicio: tipoServicio,
+        tecnico_id: tecnicoId ? Number(tecnicoId) : null,
+        fecha_vencimiento_cuenta: fechaVencimiento || null,
+      });
+      aplicarServidor(await consultarPresupuesto(presupuesto.id));
+      setAviso('Presupuesto aprobado. Obra y Cuenta por Cobrar generadas.');
+      await onAprobado?.(res);
     } catch (e) {
       setError(mensajeApi(e));
-      return null;
     } finally {
       setOcupado('');
     }
   };
 
-  const bloqueado = presupuesto?.estado !== 'Pendiente';
-  const analisis = previsualizacion || presupuesto?.analisis_teorico || {};
-  const semaforo = analisis.nivel_alerta || 'ROJO';
-  const partidas = presupuesto?.detalles || [];
-
-  const agregar = async (event) => {
-    event.preventDefault();
-    if (bloqueado) return;
-    const cantidad = numero(partida.cantidad);
-    const costo = partida.costo_unitario_estimado === '' ? 0 : numero(partida.costo_unitario_estimado);
-    if (cantidad <= 0 || costo < 0 || !Number.isSafeInteger(costo)) {
-      setError('Cantidad o costo unitario inválido.');
-      return;
-    }
-    if (partida.tipo_item === 'MATERIAL' && !partida.articulo) {
-      setError('Selecciona un artículo.');
-      return;
-    }
-    if (partida.tipo_item !== 'MATERIAL' && !partida.descripcion.trim()) {
-      setError('Escribe una descripción.');
-      return;
-    }
-    const payload = {
-      tipo_item: partida.tipo_item,
-      cantidad: String(cantidad),
-      costo_unitario_estimado: costo,
-      ...(partida.tipo_item === 'MATERIAL'
-        ? { articulo: Number(partida.articulo) }
-        : { descripcion: partida.descripcion.trim() }),
-    };
-    const ok = await hacer(
-      'agregar',
-      () => agregarPartida(presupuestoId, payload),
-      'Partida guardada en el presupuesto.'
-    );
-    if (ok) {
-      setPartida({
-        tipo_item: 'MATERIAL',
-        articulo: '',
-        descripcion: '',
-        cantidad: '1',
-        costo_unitario_estimado: '',
-      });
-      setPrevisualizacion(null);
-    }
-  };
-
-  const precio = async (aplicar) => {
-    if (bloqueado) return;
-    const m = Number(margen);
-    const i = Number(imprevistos);
-    if (!Number.isFinite(m) || m < 0 || m >= 95 || !Number.isFinite(i) || i < 0 || i > 100) {
-      setError('Margen: entre 0 y menos de 95%. Imprevistos: de 0 a 100%.');
-      return;
-    }
-    if (aplicar && !window.confirm('¿Aplicar y guardar el precio sugerido en este presupuesto?')) {
-      return;
-    }
-    const r = await hacer(
-      aplicar ? 'aplicar' : 'simular',
-      () =>
-        sugerirPrecio(presupuestoId, {
-          margen_objetivo: m,
-          imprevistos: i,
-          aplicar,
-        }),
-      aplicar ? 'Precio sugerido aplicado.' : 'Precio sugerido calculado. Aún no se ha guardado.'
-    );
-    if (r) setPrevisualizacion(aplicar ? null : r);
-  };
-
-  const aprobar = async (event) => {
-    event.preventDefault();
-    if (bloqueado) return;
-    if (!window.confirm('¿Aprobar este presupuesto y generar la Obra y Cuenta por Cobrar?')) {
-      return;
-    }
-    const res = await hacer(
-      'aprobar',
-      () =>
-        aprobarYCrearObra(presupuestoId, {
-          tipo_servicio: tipoServicio.trim() || 'Mantención',
-          tecnico_id: tecnicoId ? Number(tecnicoId) : null,
-          fecha_vencimiento_cuenta: fechaVencimiento || null,
-        }),
-      'Presupuesto aprobado. Obra y Cuenta por Cobrar generadas.'
-    );
-    if (res) {
-      setPrevisualizacion(null);
-      await onAprobado?.(res);
-    }
-  };
-
   if (cargando) return <p role="status">Cargando cotizador...</p>;
-  if (!presupuesto) {
+  if (presupuestoId && !presupuesto && !partidas.length && !idCliente) {
     return (
       <div role="alert" className="cot-error">
         {error || 'No se encontró el presupuesto.'}
@@ -204,13 +393,17 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
     );
   }
 
+  const numero = presupuesto?.id || idRef.current;
+  const clienteListado = clientes.some((c) => String(c.id) === idCliente);
+
   return (
-    <section className="cot-root" aria-label="Cotizador inteligente">
+    <section ref={seccionRef} className="cot-root" aria-label="Cotizador inteligente">
       <header className="cot-header">
         <div>
-          <h2>Cotizador inteligente · Presupuesto #{presupuesto.id}</h2>
+          <h2>{numero ? `Presupuesto #${numero}` : 'Nuevo presupuesto'}</h2>
           <p>
-            Estado: <strong>{presupuesto.estado}</strong> · Cliente #{presupuesto.id_cliente}
+            Estado: <strong>{presupuesto?.estado || 'Pendiente'}</strong>
+            {!editable && ' · Solo lectura'}
           </p>
         </div>
       </header>
@@ -226,7 +419,26 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
       )}
       <div className="cot-columns">
         <div className="cot-main">
-          <h3>Partidas presupuestadas</h3>
+          <div className="cot-form">
+            <label>
+              Cliente mandante *
+              <select
+                value={idCliente}
+                disabled={!editable || !!ocupado}
+                onChange={(e) => cambiar(setIdCliente)(e.target.value)}
+              >
+                <option value="">Selecciona un cliente</option>
+                {idCliente && !clienteListado && <option value={idCliente}>Cliente #{idCliente}</option>}
+                {clientes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.razon_social} ({c.rut})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <h3>Ítems presupuestados</h3>
           <div className="cot-scroll">
             <table>
               <thead>
@@ -241,29 +453,22 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
               </thead>
               <tbody>
                 {partidas.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.tipo_item}</td>
-                    <td>{p.articulo_nombre || p.descripcion}</td>
+                  <tr key={p.key}>
+                    <td>{TIPOS_COTIZACION.find((t) => t.value === p.tipo_item)?.label || p.tipo_item}</td>
+                    <td>{p.descripcion}</td>
                     <td>{p.cantidad}</td>
-                    <td>{clp(p.costo_unitario_estimado)}</td>
-                    <td>{clp(p.subtotal_costo)}</td>
+                    <td>{clp(p.costo)}</td>
+                    <td>{clp(subtotal(p))}</td>
                     <td>
-                      {!bloqueado && (
-                        <button
-                          type="button"
-                          disabled={!!ocupado}
-                          onClick={() => {
-                            if (window.confirm('¿Eliminar esta partida?')) {
-                              hacer('eliminar', () => borrarPartida(p.id), 'Partida eliminada.').then(
-                                (ok) => {
-                                  if (ok !== null) setPrevisualizacion(null);
-                                }
-                              );
-                            }
-                          }}
-                        >
-                          Eliminar
-                        </button>
+                      {editable && (
+                        <>
+                          <button type="button" disabled={!!ocupado} onClick={() => editar(p)}>
+                            Editar
+                          </button>{' '}
+                          <button type="button" disabled={!!ocupado} onClick={() => quitar(p)}>
+                            Eliminar
+                          </button>
+                        </>
                       )}
                     </td>
                   </tr>
@@ -271,12 +476,13 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
               </tbody>
             </table>
           </div>
-          {!partidas.length && <p>No hay partidas. Agrega la primera para calcular costos.</p>}
-          {!bloqueado && (
+          {!partidas.length && <p>No hay ítems todavía.</p>}
+
+          {editable && (
             <form onSubmit={agregar} className="cot-form">
-              <h3>Agregar partida</h3>
+              <h3>{editandoKey ? 'Editar ítem' : 'Agregar ítem'}</h3>
               <label>
-                Tipo de partida
+                Tipo de ítem
                 <select
                   value={partida.tipo_item}
                   onChange={(e) =>
@@ -285,7 +491,7 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
                       tipo_item: e.target.value,
                       articulo: '',
                       descripcion: '',
-                      costo_unitario_estimado: '',
+                      costo: '',
                     }))
                   }
                 >
@@ -298,18 +504,15 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
               </label>
               {partida.tipo_item === 'MATERIAL' ? (
                 <label>
-                  Artículo de bodega
+                  Artículo del catálogo
                   <select
-                    required
                     value={partida.articulo}
                     onChange={(e) => {
                       const item = articulos.find((x) => String(x.id) === e.target.value);
                       setPartida((p) => ({
                         ...p,
                         articulo: e.target.value,
-                        descripcion: item?.nombre || '',
-                        costo_unitario_estimado:
-                          item?.ultimo_costo != null ? String(item.ultimo_costo) : '',
+                        costo: item?.ultimo_costo != null ? String(item.ultimo_costo) : '',
                       }));
                     }}
                   >
@@ -318,7 +521,6 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
                       <option key={x.id} value={x.id}>
                         {x.codigo_interno ? `${x.codigo_interno} · ` : ''}
                         {x.nombre}
-                        {x.ultimo_costo != null ? ` (${clp(x.ultimo_costo)})` : ''}
                       </option>
                     ))}
                   </select>
@@ -327,7 +529,6 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
                 <label>
                   Descripción
                   <input
-                    required
                     maxLength={255}
                     value={partida.descripcion}
                     onChange={(e) => setPartida((p) => ({ ...p, descripcion: e.target.value }))}
@@ -338,36 +539,29 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
                 <label>
                   {partida.tipo_item === 'MANO_OBRA' ? 'Horas' : 'Cantidad'}
                   <input
-                    required
-                    type="number"
-                    min="0.01"
-                    step="0.01"
+                    {...propsDecimal({ onValor: (cantidad) => setPartida((p) => ({ ...p, cantidad })) })}
                     value={partida.cantidad}
-                    onChange={(e) => setPartida((p) => ({ ...p, cantidad: e.target.value }))}
+                    required
                   />
                 </label>
                 <label>
                   Costo unitario estimado (CLP)
                   <input
-                    required
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={partida.costo_unitario_estimado}
-                    placeholder={
-                      partida.tipo_item === 'MATERIAL'
-                        ? '0 = último costo registrado'
-                        : 'Costo en pesos'
-                    }
-                    onChange={(e) =>
-                      setPartida((p) => ({ ...p, costo_unitario_estimado: e.target.value }))
-                    }
+                    {...propsEntero({ onValor: (costo) => setPartida((p) => ({ ...p, costo })) })}
+                    value={partida.costo}
+                    required={partida.tipo_item !== 'MATERIAL'}
+                    placeholder={partida.tipo_item === 'MATERIAL' ? '0 = último costo' : 'Costo en pesos'}
                   />
                 </label>
               </div>
               <button className="cot-primary" disabled={!!ocupado}>
-                Guardar partida
+                {editandoKey ? 'Actualizar ítem' : 'Agregar a la lista'}
               </button>
+              {(editandoKey || partida.articulo || partida.descripcion) && (
+                <button type="button" onClick={limpiarFormulario}>
+                  Descartar ítem
+                </button>
+              )}
             </form>
           )}
         </div>
@@ -376,67 +570,74 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
           <h3>Rentabilidad teórica</h3>
           <p className={`cot-semaforo cot-${semaforo.toLowerCase()}`}>Semáforo: {semaforo}</p>
           <dl>
-            <dt>Costo teórico total</dt>
-            <dd>{clp(analisis.costo_teorico_total ?? presupuesto.costo_teorico_total)}</dd>
-            <dt>Precio venta neto</dt>
-            <dd>{clp(analisis.precio_venta_neto ?? presupuesto.precio_venta_neto)}</dd>
+            <dt>Costo base total</dt>
+            <dd>{clp(costoTotal)}</dd>
+            <dt>Precio sugerido neto</dt>
+            <dd>{clp(sugerido)}</dd>
             <dt>Utilidad neta proyectada</dt>
-            <dd>{clp(analisis.utilidad_teorica_neta)}</dd>
+            <dd>{clp(utilidad)}</dd>
             <dt>Margen estimado</dt>
-            <dd>{numero(analisis.margen_real_porcentaje).toLocaleString('es-CL')}%</dd>
+            <dd>{margenReal.toLocaleString('es-CL', { maximumFractionDigits: 2 })}%</dd>
             <dt>IVA (19%)</dt>
-            <dd>{clp(analisis.iva_estimado ?? presupuesto.iva_estimado)}</dd>
+            <dd>{clp(iva)}</dd>
             <dt>Total bruto</dt>
-            <dd>{clp(analisis.monto_total_bruto ?? presupuesto.monto_total)}</dd>
+            <dd>{clp(precio + iva)}</dd>
           </dl>
 
-          {!bloqueado && (
-            <div className="cot-form">
-              <div className="cot-fields">
-                <label>
-                  Margen objetivo (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="94.99"
-                    step="0.01"
-                    value={margen}
-                    onChange={(e) => setMargen(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Imprevistos (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    value={imprevistos}
-                    onChange={(e) => setImprevistos(e.target.value)}
-                  />
-                </label>
-              </div>
-              <button type="button" disabled={!!ocupado} onClick={() => precio(false)}>
-                Simular precio
-              </button>
-              {previsualizacion && (
-                <p>
-                  Precio sugerido neto:{' '}
-                  <strong>{clp(previsualizacion?.sugerencia?.precio_neto_sugerido)}</strong>
-                </p>
-              )}
-              <button
-                type="button"
-                className="cot-primary"
-                disabled={!!ocupado || !partidas.length}
-                onClick={() => precio(true)}
-              >
-                Aplicar precio sugerido
-              </button>
+          <div className="cot-form">
+            <div className="cot-fields">
+              <label>
+                Margen objetivo (%)
+                <input
+                  {...propsDecimal({ max: 94.99, onValor: cambiar(setMargen) })}
+                  min={0}
+                  value={margen}
+                  disabled={!editable || !!ocupado}
+                />
+              </label>
+              <label>
+                Imprevistos (%)
+                <input
+                  {...propsDecimal({ max: 100, onValor: cambiar(setImprevistos) })}
+                  min={0}
+                  value={imprevistos}
+                  disabled={!editable || !!ocupado}
+                />
+              </label>
             </div>
-          )}
+            <label>
+              Tarifa por hora del técnico (CLP)
+              <input
+                {...propsEntero({ max: 10000000, onValor: cambiar(setCostoHoraTecnico) })}
+                value={costoHoraTecnico}
+                disabled={!editable || !!ocupado}
+              />
+            </label>
+            <label>
+              Precio de venta neto (CLP, sin IVA)
+              <input
+                {...propsEntero({ max: MAX_PRECIO_NETO, onValor: cambiar(setPrecioNeto) })}
+                value={precioNeto}
+                disabled={!editable || !!ocupado}
+              />
+            </label>
+            {editable && (
+              <>
+                <button
+                  type="button"
+                  disabled={!!ocupado || !sugerido || sugerido > MAX_PRECIO_NETO}
+                  onClick={() => cambiar(setPrecioNeto)(String(sugerido))}
+                >
+                  Usar precio sugerido
+                </button>
+                <button type="button" className="cot-primary" disabled={!!ocupado} onClick={guardar}>
+                  {ocupado === 'guardar' ? 'Guardando...' : 'Guardar presupuesto'}
+                </button>
+              </>
+            )}
+          </div>
 
-          {!bloqueado && (
+          {presupuesto?.estado === 'Pendiente' && APROBADORES.includes(rol) && (
             <form onSubmit={aprobar} className="cot-form" style={{ marginTop: 16 }}>
               <h4>Aprobar y generar Obra</h4>
               <label>
@@ -467,10 +668,11 @@ export default function CotizadorInteligente({ presupuestoId, onAprobado }) {
                   onChange={(e) => setFechaVencimiento(e.target.value)}
                 />
               </label>
+              {sucio && <p>Guarda los cambios antes de aprobar.</p>}
               <button
                 type="submit"
                 className="cot-primary"
-                disabled={!!ocupado || Number(presupuesto.precio_venta_neto || 0) <= 0}
+                disabled={!!ocupado || sucio || Number(presupuesto.precio_venta_neto || 0) <= 0}
               >
                 {ocupado === 'aprobar' ? 'Aprobando...' : 'Aprobar y abrir cuenta'}
               </button>

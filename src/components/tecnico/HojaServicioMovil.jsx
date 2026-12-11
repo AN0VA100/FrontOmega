@@ -2,62 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import SignatureCanvas from 'react-signature-canvas';
 import { TIPO_OPERACION } from '../../offline/db';
 import { generarUUIDv4 } from '../../offline/syncEngine';
-
-/**
- * Redimensiona y comprime la fotografía capturada por la cámara para que
- * ocupe poco espacio en IndexedDB offline y suba rápido en redes móviles.
- */
-async function optimizarFotoCamara(file) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const urlTemporal = URL.createObjectURL(file);
-
-    img.onload = () => {
-      try {
-        const MAX_DIM = 1400;
-        let { width, height } = img;
-        if (width > MAX_DIM || height > MAX_DIM) {
-          if (width > height) {
-            height = Math.round((height * MAX_DIM) / width);
-            width = MAX_DIM;
-          } else {
-            width = Math.round((width * MAX_DIM) / height);
-            height = MAX_DIM;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        canvas.toBlob(
-          (blob) => {
-            URL.revokeObjectURL(urlTemporal);
-            if (!blob) {
-              reject(new Error('No se pudo procesar la fotografía de la cámara.'));
-              return;
-            }
-            resolve(blob);
-          },
-          'image/jpeg',
-          0.82
-        );
-      } catch (err) {
-        URL.revokeObjectURL(urlTemporal);
-        reject(err);
-      }
-    };
-
-    img.onerror = () => {
-      URL.revokeObjectURL(urlTemporal);
-      reject(new Error('Archivo de imagen no válido.'));
-    };
-
-    img.src = urlTemporal;
-  });
-}
+import { limpiarTexto, MAX_EVIDENCIA, prepararArchivoParaSubir } from '../../utils/sanitize';
 
 export default function HojaServicioMovil({
   obra,
@@ -101,13 +46,9 @@ export default function HojaServicioMovil({
     if (!file) return;
     setError('');
 
-    if (!file.type.startsWith('image/')) {
-      setError('El archivo capturado debe ser una fotografía.');
-      return;
-    }
-
     try {
-      const blobComprimido = await optimizarFotoCamara(file);
+      // Valida tipo real -> comprime en canvas (1920 px, JPEG 0.8) -> valida <= 8 MB.
+      const { blob: blobComprimido } = await prepararArchivoParaSubir(file, { maxBytes: MAX_EVIDENCIA });
       if (fotoPreviewUrl) URL.revokeObjectURL(fotoPreviewUrl);
       const preview = URL.createObjectURL(blobComprimido);
       setFotoBlob(blobComprimido);
@@ -168,7 +109,7 @@ export default function HojaServicioMovil({
         tipo: TIPO_OPERACION.HOJA_SERVICIO,
         obraId: obra.id,
         resumen: `Hoja de servicio · ${obra.label || `Obra #${obra.id}`}${
-          observacionTecnica.trim() ? ` (${observacionTecnica.trim().slice(0, 40)})` : ''
+          limpiarTexto(observacionTecnica, 40) ? ` (${limpiarTexto(observacionTecnica, 40)})` : ''
         }`,
         payload,
         fotoBlob,
@@ -244,6 +185,7 @@ export default function HojaServicioMovil({
           <textarea
             id="mob-obs-hoja"
             className="mob-textarea"
+            maxLength={500}
             value={observacionTecnica}
             onChange={(e) => setObservacionTecnica(e.target.value)}
             placeholder="Ej.: Cambio de válvula de expansión y carga de refrigerante R404A."

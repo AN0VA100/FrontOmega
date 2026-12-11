@@ -3,6 +3,7 @@ import { PageHeading, Tag, FormField } from './ui';
 import './usuarios-simples.css';
 // OMEGA_USUARIOS_SIMPLIFICADOS
 import { createUser, editUser } from './api';
+import { esRutValido, filtrarAlEscribir, filtrarRut, limpiarTexto, normalizarRut } from './utils/sanitize';
 
 export default function Users({ auth, users, roles, loading, error, refreshUsers, changeAuth, toast, expireSession }) {
   const [search,setSearch]=useState('');
@@ -19,15 +20,16 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
     e.preventDefault();
     const form=new FormData(e.currentTarget);
     const payload={
-      first_name:String(form.get('first_name')||'').trim(),
-      last_name:String(form.get('last_name')||'').trim(),
-      email:String(form.get('email')||'').trim(),
+      first_name:limpiarTexto(form.get('first_name'),150),
+      last_name:limpiarTexto(form.get('last_name'),150),
+      email:limpiarTexto(form.get('email'),254),
       rol:Number(form.get('rol')),
       estado_activo:form.get('estado_activo')==='true'
     };
     if (create) {
-      payload.username=String(form.get('username')||'').trim();
-      payload.rut=String(form.get('rut')||'').trim();
+      payload.username=limpiarTexto(form.get('username'),150);
+      payload.rut=normalizarRut(form.get('rut'));
+      if(!payload.username||!esRutValido(payload.rut)){setSubmitError('Ingresa un usuario y un RUT con formato 12345678-9.');return;}
     }
     const password=String(form.get('password')||'');
     if(password)payload.password=password;
@@ -54,13 +56,13 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
       <form onSubmit={submit} key={create?'new':item?.id_usuario}>
         <div className="form-grid">
           <FormField label="Usuario"><input className="form-control" name="username" defaultValue={item?.username||''} disabled={editing} required maxLength={150}/></FormField>
-          <FormField label="RUT"><input className="form-control" name="rut" defaultValue={item?.rut||''} disabled={editing} required maxLength={12}/></FormField>
+          <FormField label="RUT"><input className="form-control" name="rut" onChange={filtrarAlEscribir(filtrarRut)} defaultValue={item?.rut||''} disabled={editing} required maxLength={12}/></FormField>
           <FormField label="Nombre"><input className="form-control" name="first_name" defaultValue={item?.first_name||''} maxLength={150}/></FormField>
           <FormField label="Apellido"><input className="form-control" name="last_name" defaultValue={item?.last_name||''} maxLength={150}/></FormField>
-          <FormField label="Correo electrónico" full><input className="form-control" name="email" type="email" defaultValue={item?.email||''}/></FormField>
+          <FormField label="Correo electrónico" full><input className="form-control" name="email" type="email" maxLength={254} defaultValue={item?.email||''}/></FormField>
           <FormField label="Rol"><select className="form-control" name="rol" required defaultValue={item?.rol||allowedRoles[0]?.id_rol||''}>{allowedRoles.map(r=><option key={r.id_rol} value={r.id_rol}>{r.nombre_rol}</option>)}</select></FormField>
           <FormField label="Estado"><select className="form-control" name="estado_activo" defaultValue={String(item?.estado_activo??true)}><option value="true">Activo</option><option value="false">Inactivo</option></select></FormField>
-          <FormField label={create?'Contraseña inicial':'Nueva contraseña (opcional)'} full><input type="password" className="form-control" name="password" autoComplete="new-password" required={create} minLength={8}/></FormField>
+          <FormField label={create?'Contraseña inicial':'Nueva contraseña (opcional)'} full><input type="password" className="form-control" name="password" maxLength={128} autoComplete="new-password" required={create} minLength={8}/></FormField>
         </div>
         {submitError&&<div className="error-banner" role="alert">{submitError}</div>}
         <div className="modal-footer"><button type="button" className="btn ghost" disabled={saving} onClick={()=>setSelected(null)}>Cancelar</button><button className="btn primary" disabled={saving}>{saving?'Guardando…':create?'Crear usuario':'Guardar cambios'}</button></div>

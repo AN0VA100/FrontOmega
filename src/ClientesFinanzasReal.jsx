@@ -10,10 +10,11 @@ import {
   getClientes,
   createCliente,
   getPresupuestos,
-  createPresupuesto,
   updatePresupuesto,
 } from "./services/finanzasApi";
 import { aprobarPresupuestoYGenerarCuenta } from "./services/obrasCobranzaApi";
+import { mensajeErrorHttp } from "./utils/httpErrors";
+import { esRutValido, filtrarAlEscribir, filtrarRut, limpiarTexto, normalizarRut } from "./utils/sanitize";
 
 function asList(data) {
   if (Array.isArray(data)) return { items: data, count: data.length };
@@ -23,19 +24,7 @@ function asList(data) {
   throw new Error("Formato inesperado en la respuesta del servidor.");
 }
 
-function errorText(err) {
-  if (err?.response?.status === 403) return "No tienes permisos para consultar o modificar este módulo.";
-  if (err?.response?.status === 401) return "Tu sesión venció. Inicia sesión nuevamente.";
-  const data = err?.response?.data;
-  if (typeof data?.detail === "string") return data.detail;
-  if (typeof data?.errores === "string") return data.errores;
-  if (data && typeof data === "object") {
-    return Object.entries(data)
-      .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
-      .join(" | ");
-  }
-  return err?.message || "No fue posible comunicarse con el servidor.";
-}
+const errorText = (error) => mensajeErrorHttp(error);
 
 const ESTADOS = ["Pendiente", "Aprobado", "Rechazado"];
 
@@ -52,7 +41,7 @@ export default function ClientesFinanzasReal() {
   const [filtrarEstado, setFiltrarEstado] = useState("Todos");
   const [clientes, setClientes] = useState(null);
   const [tecnicos, setTecnicos] = useState([]);
-  const [cotizadorId, setCotizadorId] = useState(null);
+  const [cotizador, setCotizador] = useState(null); // { key, id } — id null = creación
   const [aprobandoPresupuesto, setAprobandoPresupuesto] = useState(null);
   const [tipoServicioAprob, setTipoServicioAprob] = useState("Mantención");
   const [tecnicoIdAprob, setTecnicoIdAprob] = useState("");
@@ -63,7 +52,6 @@ export default function ClientesFinanzasReal() {
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showCliente, setShowCliente] = useState(false);
-  const [showPresupuesto, setShowPresupuesto] = useState(false);
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
 
@@ -153,12 +141,12 @@ export default function ClientesFinanzasReal() {
     const form = e.currentTarget;
     const data = new FormData(form);
     const payload = {
-      rut: String(data.get("rut") || "").trim().toUpperCase(),
-      razon_social: String(data.get("razon_social") || "").trim(),
-      giro: String(data.get("giro") || "").trim(),
+      rut: normalizarRut(data.get("rut")),
+      razon_social: limpiarTexto(data.get("razon_social"), 200),
+      giro: limpiarTexto(data.get("giro"), 150),
     };
-    if (!/^\d{7,8}-[\dK]$/.test(payload.rut)) {
-      setFormError("El RUT debe tener el formato 12345678-9 o 1234567-K.");
+    if (!esRutValido(payload.rut) || !payload.razon_social || !payload.giro) {
+      setFormError("Completa razón social, giro y un RUT con formato 12345678-9 o 1234567-K.");
       return;
     }
     setSaving(true);
@@ -169,43 +157,6 @@ export default function ClientesFinanzasReal() {
       setNotice(`Cliente #${nuevo.id} registrado correctamente.`);
       setShowCliente(false);
       setBuscarCliente("");
-      await actualizar();
-    } catch (err) {
-      setFormError(errorText(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function submitPresupuesto(e) {
-    e.preventDefault();
-    if (saving) return;
-    const form = new FormData(e.currentTarget);
-    const id_cliente = Number(form.get("id_cliente"));
-    const precio_venta_neto = Number(form.get("precio_venta_neto"));
-    if (
-      !Number.isInteger(id_cliente) ||
-      id_cliente <= 0 ||
-      !Number.isSafeInteger(precio_venta_neto) ||
-      precio_venta_neto < 0
-    ) {
-      setFormError("Selecciona un cliente e ingresa un precio neto válido en pesos chilenos.");
-      return;
-    }
-    setSaving(true);
-    setFormError("");
-    setNotice("");
-    try {
-      const nuevo = await createPresupuesto({
-        id_cliente,
-        precio_venta_neto,
-        estado: "Pendiente",
-      });
-      setNotice(`Presupuesto #${nuevo.id} registrado como Pendiente.`);
-      setShowPresupuesto(false);
-      setBuscarPresupuesto("");
-      setFiltrarEstado("Todos");
-      setCotizadorId(nuevo.id);
       await actualizar();
     } catch (err) {
       setFormError(errorText(err));
@@ -371,6 +322,7 @@ export default function ClientesFinanzasReal() {
                       id="cliente-rut"
                       className="form-control"
                       name="rut"
+                      onChange={filtrarAlEscribir(filtrarRut)}
                       placeholder="12345678-9"
                       maxLength="12"
                       required
@@ -451,11 +403,14 @@ export default function ClientesFinanzasReal() {
                 className="btn primary"
                 disabled={!clientes?.items.length}
                 onClick={() => {
-                  setShowPresupuesto((v) => !v);
+                  setCotizador((c) =>
+                    c && c.id === null ? null : { key: `nuevo-${Date.now()}`, id: null }
+                  );
                   setFormError("");
+                  setNotice("");
                 }}
               >
-                {showPresupuesto ? "Cancelar" : "+ Nuevo presupuesto"}
+                {cotizador && cotizador.id === null ? "Cancelar" : "+ Nuevo presupuesto"}
               </button>
             </div>
             <p className="helper omega-cf-intro">
@@ -492,51 +447,6 @@ export default function ClientesFinanzasReal() {
                 </select>
               </div>
             </div>
-
-            {showPresupuesto && (
-              <form onSubmit={submitPresupuesto} style={{ marginBottom: 18 }}>
-                <div className="form-grid">
-                  <div className="form-field">
-                    <label htmlFor="pres-cliente">Cliente *</label>
-                    <select
-                      id="pres-cliente"
-                      className="form-control"
-                      name="id_cliente"
-                      defaultValue=""
-                      required
-                    >
-                      <option value="" disabled>
-                        Selecciona un cliente
-                      </option>
-                      {(clientes?.items || []).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.razon_social} ({c.rut})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-field">
-                    <label htmlFor="pres-monto">Precio de venta neto (CLP, sin IVA) *</label>
-                    <input
-                      id="pres-monto"
-                      className="form-control"
-                      name="precio_venta_neto"
-                      type="number"
-                      step="1"
-                      min="0"
-                      defaultValue="0"
-                      required
-                    />
-                  </div>
-                </div>
-                <p className="helper">
-                  Puedes iniciar en $0 y detallar materiales/horas en el Cotizador inteligente.
-                </p>
-                <button className="btn primary" type="submit" disabled={saving}>
-                  {saving ? "Guardando..." : "Guardar presupuesto"}
-                </button>
-              </form>
-            )}
 
             {aprobandoPresupuesto && (
               <form
@@ -640,10 +550,10 @@ export default function ClientesFinanzasReal() {
                             className="btn ghost"
                             type="button"
                             onClick={() =>
-                              setCotizadorId((prev) => (prev === p.id ? null : p.id))
+                              setCotizador((c) => (c?.id === p.id ? null : { key: p.id, id: p.id }))
                             }
                           >
-                            {cotizadorId === p.id
+                            {cotizador?.id === p.id
                               ? "Cerrar cotizador"
                               : "Cotizador inteligente"}
                           </button>
@@ -685,12 +595,23 @@ export default function ClientesFinanzasReal() {
                 <p className="helper">No hay presupuestos que coincidan con los filtros.</p>
               )}
           </div>
-          {cotizadorId != null &&
-            presupuestosFiltrados.some((p) => Number(p.id) === Number(cotizadorId)) && (
-              <div className="card omega-cf-cotizador">
-                <CotizadorInteligente key={cotizadorId} presupuestoId={cotizadorId} />
-              </div>
-            )}
+          {cotizador && (
+            <div className="card omega-cf-cotizador">
+              <CotizadorInteligente
+                key={cotizador.key}
+                presupuestoId={cotizador.id}
+                clientes={clientes?.items || []}
+                estadoExterno={
+                  presupuestos?.items.find((p) => p.id === cotizador.id)?.estado
+                }
+                onGuardado={(id) => {
+                  setCotizador((c) => (c && c.key === cotizador.key ? { ...c, id } : c));
+                  actualizar();
+                }}
+                onAprobado={actualizar}
+              />
+            </div>
+          )}
         </section>
       )}
 

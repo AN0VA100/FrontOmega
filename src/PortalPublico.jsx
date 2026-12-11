@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import './portal-publico.css';
 
+const base = (import.meta.env.VITE_API_URL || '/api/').replace(/\/$/, '');
+
 const SOLUCIONES = [
   ['01','Refrigeración industrial','Diseño, ejecución y atención de sistemas de frío para conservación y almacenamiento.','❄'],
   ['02','Mantenimiento técnico','Diagnóstico, mantención preventiva y servicio especializado para instalaciones.','⚙'],
@@ -36,7 +38,7 @@ export default function PortalPublico(){
     payload.acepta_contacto=data.get('acepta_contacto')==='on';
     setEnviando(true);setError('');
     try{
-      const res=await fetch('/api/obras/solicitudes/publicas/',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
+      const res=await fetch('${base}/obras/solicitudes/publicas/',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload)});
       const body=await res.json().catch(()=>({}));
       if(!res.ok){const campo=Object.entries(body).find(([,v])=>Array.isArray(v));throw new Error(res.status===429?'Demasiadas solicitudes desde esta conexión. Intenta más tarde.':typeof body.detail==='string'?body.detail:campo?`${campo[0]}: ${campo[1].join(', ')}`:'No fue posible registrar la solicitud. Revisa los datos.');}
       if(!body.id)throw new Error('No se pudo confirmar el registro. Verifica antes de volver a enviar.');

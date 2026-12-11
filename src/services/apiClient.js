@@ -2,9 +2,11 @@
 import axios from "axios";
 import { useAuthStore } from "../stores/useAuthStore";
 
+const API_BASE = import.meta.env.VITE_API_URL || "/api/";
+
 export const apiClient = axios.create({
-  baseURL: "/api/",
-  timeout: 15000,
+  baseURL: API_BASE,
+  timeout: 30000, // 30s para tolerar el arranque en frío del plan gratuito de Render
   headers: {
     Accept: "application/json",
   },

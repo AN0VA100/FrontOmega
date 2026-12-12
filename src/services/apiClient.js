@@ -63,7 +63,7 @@ apiClient.interceptors.response.use(
 
       refreshPromise = axios
         .post(
-          "/api/core/auth/refresh/",
+          `${API_BASE.replace(/\/?$/, "/")}core/auth/refresh/`,
           { refresh: usedRefresh },
           { timeout: 30000 }
         )

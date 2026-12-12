@@ -218,6 +218,13 @@ export async function prepararArchivoParaSubir(archivo, { maxBytes, pdf = false 
   return { blob, nombre };
 }
 
+/** Solo {tarea, realizado}, máximo 50 elementos (contrato de HojaServicio.checklist). */
+export const sanearChecklist = (items = []) =>
+  items
+    .map((i) => ({ tarea: limpiarTexto(i?.tarea, 200), realizado: i?.realizado === true }))
+    .filter((i) => i.tarea)
+    .slice(0, 50);
+
 /* ---------- Cola offline ---------- */
 
 const exigir = (condicion, mensaje) => {
@@ -272,7 +279,15 @@ export function validarOperacionOffline(tipo, payload, fotoBlob = null) {
       ruta_fotografia: payload.ruta_fotografia || null,
       firma_canvas_base64: firma,
       estado_firma: true,
+      ...(payload.observaciones ? { observaciones: limpiarMultilinea(payload.observaciones, 2000) } : {}),
+      ...(payload.checklist?.length ? { checklist: sanearChecklist(payload.checklist) } : {}),
     };
+  }
+
+  if (tipo === "SOLICITUD_PRESUPUESTO") {
+    const descripcion = limpiarMultilinea(payload.descripcion, 2000);
+    exigir(descripcion.length >= 15, "Describe el trabajo con al menos 15 caracteres.");
+    return { id_obra: idObra, descripcion };
   }
 
   throw new Error("Tipo de operación offline desconocido.");

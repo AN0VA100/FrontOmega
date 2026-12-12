@@ -1,3 +1,7 @@
+import PreciosCompra from "./components/inventario/PreciosCompra";
+import { usePermisos } from "./hooks/usePermisos";
+import { costoNeto, precioConMargen } from "./utils/precios";
+import { money } from "./data";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   getProveedores,
@@ -41,10 +45,14 @@ function crearLineaFactura(uid) {
     descuento_1: "0",
     descuento_2: "0",
     descuento_3: "0",
+    actualizar_precio: false,
+    margen: null,
   };
 }
 
 export default function PurchasesReal() {
+  const { puede, rol } = usePermisos();
+  const puedeActualizarPrecio = rol !== "Bodega/Logística" && puede("compras.registrar");
   const [seccionCompras, setSeccionCompras] = useState("documentos");
   const [buscarProveedor, setBuscarProveedor] = useState("");
   const [buscarDocumento, setBuscarDocumento] = useState("");
@@ -231,7 +239,19 @@ export default function PurchasesReal() {
         return;
       }
 
+      let precioAutomatico = {};
+      if (puedeActualizarPrecio && linea.actualizar_precio) {
+        const articulo = articulos.find((a) => Number(a.id) === idArticulo);
+        const margen = parseDecimal(linea.margen ?? articulo?.margen_porcentaje ?? "30", { min: 0, max: 9999.99 });
+        if (margen === null) {
+          setError(`Revisa el margen de la línea ${indice + 1}.`);
+          return;
+        }
+        precioAutomatico = { actualizar_precio_lista: true, margen_porcentaje: margen.toFixed(2) };
+      }
+
       detalles.push({
+        ...precioAutomatico,
         id_articulo: idArticulo,
         cantidad: cantidad.toFixed(2),
         costo_base: costoBase,
@@ -719,6 +739,33 @@ export default function PurchasesReal() {
                         </div>
                       ))}
                     </div>
+                    <PreciosCompra articuloId={linea.id_articulo} />
+                    {puedeActualizarPrecio && (() => {
+                      const articulo = articulos.find((a) => String(a.id) === String(linea.id_articulo));
+                      const margen = linea.margen ?? String(Number(articulo?.margen_porcentaje ?? 30));
+                      const neto = costoNeto(linea.costo_base, [1, 2, 3].map((n) => linea[`descuento_${n}`]));
+                      return (
+                        <div className="form-grid">
+                          <label>
+                            <input type="checkbox" checked={linea.actualizar_precio}
+                              onChange={(e) => actualizarLineaFactura(linea.uid, "actualizar_precio", e.target.checked)} />{" "}
+                            Actualizar precio de lista
+                          </label>
+                          {linea.actualizar_precio && (
+                            <>
+                              <div className="form-field">
+                                <label htmlFor={`compra-margen-${linea.uid}`}>Margen %</label>
+                                <input {...propsDecimal({ max: 9999.99, onValor: (v) => actualizarLineaFactura(linea.uid, "margen", v) })}
+                                  min={0} id={`compra-margen-${linea.uid}`} className="form-control" value={margen} />
+                              </div>
+                              <p role="status">
+                                Nuevo precio de lista: <strong>{money(precioConMargen(neto, margen))}</strong>
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
 

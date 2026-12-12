@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import SignatureCanvas from 'react-signature-canvas';
 import { TIPO_OPERACION } from '../../offline/db';
 import { generarUUIDv4 } from '../../offline/syncEngine';
+import ChecklistInspeccion, { checklistInicial } from '../obras/ChecklistInspeccion';
 import { limpiarTexto, MAX_EVIDENCIA, prepararArchivoParaSubir } from '../../utils/sanitize';
 
 export default function HojaServicioMovil({
@@ -21,6 +22,7 @@ export default function HojaServicioMovil({
   const [fotoPreviewUrl, setFotoPreviewUrl] = useState('');
   const [observacionTecnica, setObservacionTecnica] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [checklist, setChecklist] = useState(checklistInicial);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -103,6 +105,8 @@ export default function HojaServicioMovil({
         ruta_fotografia: null, // Se completa automáticamente al subir fotoBlob
         firma_canvas_base64: firmaFinal,
         estado_firma: true,
+        observaciones: observacionTecnica,
+        checklist,
       };
 
       const resultado = await encolarOperacion({
@@ -190,6 +194,10 @@ export default function HojaServicioMovil({
             onChange={(e) => setObservacionTecnica(e.target.value)}
             placeholder="Ej.: Cambio de válvula de expansión y carga de refrigerante R404A."
           />
+        </div>
+
+        <div className="mob-field">
+          <ChecklistInspeccion items={checklist} onChange={setChecklist} movil />
         </div>
 
         {/* 3. Firma táctil del cliente con react-signature-canvas */}

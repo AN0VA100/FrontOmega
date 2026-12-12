@@ -11,3 +11,7 @@
 - `npm run preview` no incluye automáticamente el proxy de desarrollo para Django.
 
 **Para ver la versión actualizada en GitHub debes seleccionar `feature/compras-react`, no `main`, hasta que se incorpore el PR.**
+
+## Pruebas
+
+Instrucciones, matriz OWASP y fichas de cada test: [TESTING_README.md](../TESTING_README.md).

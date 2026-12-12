@@ -1,5 +1,6 @@
 import { apiClient } from '../services/apiClient';
 import { db, ESTADO_COLA, TIPO_OPERACION } from './db';
+import { useAuthStore } from '../stores/useAuthStore';
 import { limpiarTexto, validarOperacionOffline } from '../utils/sanitize';
 import { mensajeErrorHttp } from '../utils/httpErrors';
 
@@ -13,6 +14,8 @@ export function generarUUIDv4() {
     return v.toString(16);
   });
 }
+
+const usuarioActual = () => useAuthStore.getState().session?.id_usuario ?? null;
 
 // Fallos temporales: el registro sigue PENDIENTE y se reintenta solo.
 function esErrorTransitorio(error) {
@@ -42,6 +45,7 @@ export async function encolarYIntentarSincronizar({
   const idRegistro = await db.syncQueue.add({
     client_uuid: clientUuid,
     tipo,
+    usuario_id: usuarioActual(),
     obra_id: Number(obraId),
     resumen: limpiarTexto(resumen, 200),
     payload: payloadConUuid,
@@ -54,8 +58,13 @@ export async function encolarYIntentarSincronizar({
   });
 
   if (typeof navigator !== 'undefined' && navigator.onLine) {
-    const resultado = await procesarColaSincronizacion();
-    const siguePendiente = await db.syncQueue.get(idRegistro);
+    let resultado = await procesarColaSincronizacion();
+    let siguePendiente = await db.syncQueue.get(idRegistro);
+    // Si ya había un envío en curso, este registro quedó fuera: se procesa en otra pasada.
+    if (siguePendiente && !siguePendiente.intentos) {
+      resultado = await procesarColaSincronizacion();
+      siguePendiente = await db.syncQueue.get(idRegistro);
+    }
     if (!siguePendiente) {
       return { sincronizado: true, client_uuid: clientUuid, resultado };
     }
@@ -90,6 +99,11 @@ export async function procesarColaSincronizacion() {
       .sortBy('id');
 
     for (const item of pendientes) {
+      // En un dispositivo compartido, nadie envía los registros de otro usuario.
+      if (item.usuario_id != null && item.usuario_id !== usuarioActual()) {
+        resumen.pendientes += 1;
+        continue;
+      }
       try {
         await db.syncQueue.update(item.id, {
           estado: ESTADO_COLA.SINCRONIZANDO,
@@ -103,6 +117,9 @@ export async function procesarColaSincronizacion() {
           // eslint-disable-next-line no-unused-vars
           const { costo_hora: _tarifaObsoleta, ...payloadHoras } = item.payload;
           await apiClient.post('obras/horas-trabajadas/', { ...payloadHoras, client_uuid: item.client_uuid });
+        } else if (item.tipo === TIPO_OPERACION.SOLICITUD_PRESUPUESTO) {
+          const { id_obra: idObra, ...solicitud } = item.payload;
+          await apiClient.post(`obras/${idObra}/solicitudes-presupuesto/`, solicitud);
         } else if (item.tipo === TIPO_OPERACION.HOJA_SERVICIO) {
           let rutaFotografia = item.payload.ruta_fotografia || null;
 
@@ -113,6 +130,10 @@ export async function procesarColaSincronizacion() {
               timeout: 45000,
             });
             rutaFotografia = uploadResp.data?.url || null;
+            // Se persiste para no volver a subir la foto si falla el paso siguiente.
+            await db.syncQueue.update(item.id, {
+              payload: { ...item.payload, ruta_fotografia: rutaFotografia },
+            });
           }
 
           const bodyHoja = {

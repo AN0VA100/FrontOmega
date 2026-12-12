@@ -10,6 +10,7 @@ import {
 } from '../../offline/syncEngine';
 import { useOfflineSync } from '../../offline/useOfflineSync';
 import HojaServicioMovil from './HojaServicioMovil';
+import SolicitudPresupuestoMovil from './SolicitudPresupuestoMovil';
 import TecnicoGastosReal from '../obras/TecnicoGastosReal';
 import './mobile-tecnico.css';
 import {
@@ -353,6 +354,23 @@ export default function MobileLayout({ back }) {
 
               <button
                 type="button"
+                className="mob-action-btn horas"
+                disabled={!obraActual}
+                onClick={() => {
+                  setErrorGlobal('');
+                  setVista('presupuesto');
+                }}
+              >
+                <span className="mob-action-icon" aria-hidden="true">📝</span>
+                <span className="mob-action-text">
+                  <strong>Solicitar Presupuesto</strong>
+                  <small>Avisar a oficina de un trabajo adicional</small>
+                </span>
+                <span style={{ fontSize: 24 }}>→</span>
+              </button>
+
+              <button
+                type="button"
                 className="mob-action-btn gastos"
                 onClick={() => setVista('gastos')}
               >
@@ -503,6 +521,19 @@ export default function MobileLayout({ back }) {
           />
         )}
 
+        {vista === 'presupuesto' && obraActual && (
+          <SolicitudPresupuestoMovil
+            obra={obraActual}
+            isOnline={isOnline}
+            encolarOperacion={encolarOperacion}
+            onVolver={() => setVista('obra')}
+            onExito={(msg) => {
+              setMensajeGlobal(msg);
+              setVista('obra');
+            }}
+          />
+        )}
+
         {/* VISTA 5: RENDICIÓN DE GASTOS EXISTENTE */}
         {vista === 'gastos' && (
           <div className="mob-card">
@@ -511,7 +542,7 @@ export default function MobileLayout({ back }) {
                 ← Volver a Mi Obra Actual
               </button>
             </div>
-            <TecnicoGastosReal />
+            <TecnicoGastosReal back={() => setVista('obra')} />
           </div>
         )}
 
@@ -583,7 +614,7 @@ export default function MobileLayout({ back }) {
       <nav className="mob-bottom-nav" aria-label="Navegación portal móvil técnico">
         <button
           type="button"
-          className={vista === 'obra' || vista === 'material' || vista === 'horas' || vista === 'hoja' ? 'active' : ''}
+          className={vista === 'obra' || vista === 'material' || vista === 'horas' || vista === 'hoja' || vista === 'presupuesto' ? 'active' : ''}
           onClick={() => setVista('obra')}
         >
           <span style={{ fontSize: 20 }}>🔧</span>

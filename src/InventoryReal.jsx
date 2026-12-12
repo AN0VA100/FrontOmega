@@ -13,6 +13,13 @@ import {
 } from "./services/logisticaApi";
 
 import { money } from "./data";
+import { usePermisos } from "./hooks/usePermisos";
+import BuscadorArticulos from "./components/inventario/BuscadorArticulos";
+import CambiosPanel from "./components/inventario/CambiosPanel";
+import ConteoPanel from "./components/inventario/ConteoPanel";
+import DevolucionesPanel from "./components/inventario/DevolucionesPanel";
+import MermasPanel from "./components/inventario/MermasPanel";
+import UsoInternoPanel from "./components/inventario/UsoInternoPanel";
 import { mensajeErrorHttp } from "./utils/httpErrors";
 import { limpiarTexto, parseDecimal, parseEntero, propsDecimal, propsEntero } from "./utils/sanitize";
 
@@ -30,6 +37,22 @@ export default function InventoryReal({ role }) {
   const [loadingCardex, setLoadingCardex] = useState(true);
   const [errorCardex, setErrorCardex] = useState("");
 
+
+  const [pestana, setPestana] = useState("catalogo");
+  const { puede } = usePermisos();
+  const pestanas = [
+    ["catalogo", "Catálogo y Cardex", true],
+    ["mermas", "Mermas", puede("mermas.ver")],
+    ["devoluciones", "Devoluciones", puede("cardex.registrar")],
+    ["cambios", "Cambios", puede("cambios.registrar")],
+    ["uso", "Uso interno", puede("cardex.registrar")],
+    ["conteo", "Conteo físico", puede("conteos.ver")],
+    ["busqueda", "Búsqueda y precios", true],
+  ].filter(([, , visible]) => visible);
+
+  async function recargar() {
+    await Promise.all([cargarArticulos(), cargarMovimientos()]);
+  }
 
   const canCreate = [
     "Administrador General",
@@ -110,7 +133,10 @@ async function handleCreate(event) {
       unidad_medida: limpiarTexto(form.get("unidad_medida"), 20),
       stock_minimo: String(stockMinimo),
       // Bodega no fija precios: el backend deja 0 hasta que exista una compra.
-      ...(puedeFijarPrecio ? { precio_lista_vigente: precioLista } : {}),
+      ...(puedeFijarPrecio ? {
+        precio_lista_vigente: precioLista,
+        margen_porcentaje: String(parseDecimal(form.get("margen_porcentaje") || "30", { min: 0, max: 9999.99 }) ?? 30),
+      } : {}),
     };
 
     if (
@@ -223,6 +249,31 @@ async function handleIngreso(event) {
         </div>
       </div>
 
+      <div className="omega-compras-tabs" role="tablist" aria-label="Operaciones de inventario">
+        {pestanas.map(([id, etiqueta]) => (
+          <button key={id} type="button" role="tab" aria-selected={pestana === id}
+            className={`btn ${pestana === id ? "primary" : "ghost"}`} onClick={() => setPestana(id)}>
+            {etiqueta}
+          </button>
+        ))}
+      </div>
+
+      {pestana === "mermas" && (
+        <MermasPanel articulos={articulos} puedeRegistrar={puede("mermas.registrar")}
+          puedeResolver={puede("mermas.resolver")} onCambio={recargar} />
+      )}
+      {pestana === "devoluciones" && <DevolucionesPanel articulos={articulos} movimientos={movimientos} onCambio={recargar} />}
+      {pestana === "cambios" && <CambiosPanel articulos={articulos} movimientos={movimientos} onCambio={recargar} />}
+      {pestana === "uso" && <UsoInternoPanel articulos={articulos} onCambio={recargar} />}
+      {pestana === "conteo" && (
+        <ConteoPanel articulos={articulos} puedeRegistrar={puede("conteos.registrar")}
+          puedeExportar={puede("reportes.ver")} />
+      )}
+      {pestana === "busqueda" && (
+        <BuscadorArticulos puedeEditarMargen={puedeFijarPrecio && puede("articulos.editar")} onCambio={cargarArticulos} />
+      )}
+
+      {pestana === "catalogo" && (<>
       {showForm && canCreate && (
         <div className="card">
           <h3>Registrar nuevo artículo</h3>
@@ -293,6 +344,13 @@ async function handleIngreso(event) {
                   defaultValue="15000"
                   required
                 />
+              </div>
+              )}
+              {puedeFijarPrecio && (
+              <div className="form-field">
+                <label htmlFor="articulo-margen">Margen de venta (%)</label>
+                <input {...propsDecimal({ max: 9999.99 })} min={0} id="articulo-margen"
+                  className="form-control" name="margen_porcentaje" defaultValue="30" required />
               </div>
               )}
             </div>
@@ -512,6 +570,7 @@ async function handleIngreso(event) {
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
 import { PageHeading, Tag, FormField } from './ui';
 import './usuarios-simples.css';
+import AuditoriaPanel from './components/admin/AuditoriaPanel';
+import PermisosPanel from './components/admin/PermisosPanel';
+import { usePermisos } from './hooks/usePermisos';
 // OMEGA_USUARIOS_SIMPLIFICADOS
 import { createUser, editUser } from './api';
 import { esRutValido, filtrarAlEscribir, filtrarRut, limpiarTexto, normalizarRut } from './utils/sanitize';
 
 export default function Users({ auth, users, roles, loading, error, refreshUsers, changeAuth, toast, expireSession }) {
   const [search,setSearch]=useState('');
+  const [pestana,setPestana]=useState('usuarios');
+  const { puede }=usePermisos();
+  const pestanas=[['usuarios','Usuarios',true],['auditoria','Bitácora de auditoría',puede('auditoria.ver')],
+    ['permisos','Permisos por acción',auth?.nombre_rol==='Administrador General']].filter(p=>p[2]);
   const [selected,setSelected]=useState(null);
   const [saving,setSaving]=useState(false);
   const [submitError,setSubmitError]=useState('');
@@ -49,8 +56,14 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
   return <>
     <PageHeading title="Usuarios y permisos" description="Administra las cuentas y los accesos de tu equipo." actions={<>
       <button className="btn ghost" onClick={refreshUsers} disabled={loading}>↻ Actualizar</button>
-      <button className="btn primary" onClick={()=>{setSelected({type:'create'});setSubmitError('')}} disabled={loading||!roles.length}>+ Crear usuario</button>
+      <button className="btn primary" onClick={()=>{setPestana('usuarios');setSelected({type:'create'});setSubmitError('')}} disabled={loading||!roles.length}>+ Crear usuario</button>
     </>}/>
+    <div className="omega-compras-tabs" role="tablist" aria-label="Administración">
+      {pestanas.map(([id,etiqueta])=><button key={id} type="button" role="tab" aria-selected={pestana===id} className={`btn ${pestana===id?'primary':'ghost'}`} onClick={()=>setPestana(id)}>{etiqueta}</button>)}
+    </div>
+    {pestana==='auditoria'&&<AuditoriaPanel usuarios={users}/>}
+    {pestana==='permisos'&&<PermisosPanel/>}
+    {pestana==='usuarios'&&<>
     {(create||editing)&&<section className="card omega-usuario-form" role="region" aria-label={create ? 'Crear usuario' : 'Editar usuario'}>
       <div className="page-heading"><h3>{create ? 'Crear usuario' : `Editar usuario · ${item?.username || ''}`}</h3><button type="button" className="btn ghost" disabled={saving} onClick={()=>setSelected(null)}>Cerrar</button></div>
       <form onSubmit={submit} key={create?'new':item?.id_usuario}>
@@ -74,6 +87,7 @@ export default function Users({ auth, users, roles, loading, error, refreshUsers
       <div className="table-wrap omega-usuarios-tabla"><table className="data-table"><thead><tr><th>Usuario</th><th>RUT</th><th>Email</th><th>Perfil</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{filtered.map(u=><tr key={u.id_usuario}><td><b>{u.username}</b><small>{`${u.first_name||''} ${u.last_name||''}`.trim()||'Sin nombre'}</small></td><td>{u.rut}</td><td>{u.email||'—'}</td><td>{u.nombre_rol||'—'}</td><td><Tag value={u.estado_activo?'Activo':'Inactivo'}/></td><td><button className="btn tiny subtle" onClick={()=>{setSelected({type:'edit',id:u.id_usuario});setSubmitError('')}}>Editar</button></td></tr>)}</tbody></table></div>
       {!loading&&!filtered.length&&<div className="empty">No hay usuarios para mostrar.</div>}
     </div>
+    </>}
 
   </>;
 }

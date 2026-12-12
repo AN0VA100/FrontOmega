@@ -33,7 +33,8 @@ function normalizarGrupo(itemsRaw = [], tipoDefault = "DOC", diasFiltro = 14) {
       tipo: item.tipo || tipoDefault,
       documento_id: item.documento_id ?? item.cuenta_id ?? item.obra_id ?? item.id,
       referencia: item.referencia ?? item.folio ?? `Obra #${item.obra_id ?? item.id}`,
-      contraparte: item.contraparte ?? item.cliente ?? item.proveedor ?? "—",
+      contraparte:
+        item.contraparte ?? item.cliente ?? item.proveedor ?? item.cliente_razon_social ?? item.proveedor_razon_social ?? "—",
       fecha_vencimiento: item.fecha_vencimiento || "—",
       saldo_pendiente: saldo,
       situacion: situacionRaw,
@@ -162,11 +163,13 @@ export default function WidgetVencimientos({ go = () => {} }) {
       ...(raw.cuentas_por_cobrar_vencidas || raw.cuentas_vencidas || []),
       ...(raw.cuentas_por_cobrar_proximas || raw.cuentas_proximas || raw.cuentas_por_vencer || []),
       ...(raw.alertas_cobranza || []),
+      ...(raw.cuentas_por_cobrar_alerta || []),
     ];
     const itemsPagar = [
       ...(raw.compras_por_pagar_vencidas || raw.compras_vencidas || []),
       ...(raw.compras_por_pagar_proximas || raw.compras_proximas || raw.compras_por_vencer || []),
       ...(raw.alertas_compras || []),
+      ...(raw.cuentas_por_pagar_alerta || []),
     ];
 
     return {

@@ -50,6 +50,7 @@ const formularioInicial = () => ({
 
 export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' }) {
   const puedeValidar = ['Administrador General', 'Administración'].includes(rol);
+  const puedeRendir = puedeValidar || ['Supervisor de Obras', 'Técnico'].includes(rol);
   const [datos, setDatos] = useState(null);
   const [gastos, setGastos] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -279,9 +280,13 @@ export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' 
                 Abonos: <strong>{CLP(cuenta.total_abonado)}</strong> · Saldo:{' '}
                 <strong>{CLP(cuenta.saldo_pendiente)}</strong>
               </p>
+              <p>
+                {cuenta.esta_vencida ? <strong>Cuenta vencida</strong> : 'Sin atraso'}
+                {cuenta.fecha_vencimiento ? ` · Vence ${cuenta.fecha_vencimiento}` : ' · Sin vencimiento'}
+              </p>
               <p className="rent-muted">
                 Flujo de caja referencial:{' '}
-                {CLP(caja.liquidez_caja_referencial ?? caja.liquidez_neta)}. No es utilidad neta.
+                {CLP(caja.liquidez_caja ?? caja.liquidez_caja_referencial ?? caja.liquidez_neta)}. No es utilidad neta.
               </p>
             </div>
           </div>
@@ -290,6 +295,7 @@ export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' 
 
       {vista !== 'resumen' && (
         <div className="rent-two">
+          {puedeRendir && (
           <div className="rent-subpanel">
             <h4>Rendir gasto operacional</h4>
             <form className="rent-form" onSubmit={registrar}>
@@ -355,6 +361,7 @@ export default function PanelRentabilidadObra({ obraId, rol, vista = 'completa' 
               </button>
             </form>
           </div>
+          )}
 
           <div className="rent-subpanel">
             <h4>Gastos registrados</h4>

@@ -1,3 +1,4 @@
+import FiltrosCuenta, { coincideCuenta } from './components/finanzas/FiltrosCuenta';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import ObrasParaCobrar from './ObrasParaCobrar';
@@ -35,6 +36,8 @@ export default function FinanzasCobrosReal() {
   const [montoPago, setMontoPago] = useState('');
   const [anulandoPagoId, setAnulandoPagoId] = useState(null);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const [filtroVence, setFiltroVence] = useState('');
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
@@ -180,6 +183,11 @@ export default function FinanzasCobrosReal() {
     }
   }
 
+  const cuentasFiltradas = cuentasObras.filter((i) => coincideCuenta(
+    { estado: i.cuenta?.estado, saldo: i.cuenta?.saldo_pendiente, vencida: i.cuenta?.esta_vencida, vence: i.cuenta?.fecha_vencimiento },
+    filtroEstado, filtroVence,
+  ));
+
   return (
     <section className="fin-seccion">
       <div className="page-heading fin-cabecera">
@@ -235,6 +243,9 @@ export default function FinanzasCobrosReal() {
           <span className="helper">{cuentasObras.length} cuenta(s) registrada(s)</span>
         </div>
 
+        <FiltrosCuenta estado={filtroEstado} onEstado={setFiltroEstado} vence={filtroVence} onVence={setFiltroVence}
+          saldo={cuentasFiltradas.reduce((s, i) => s + Number(i.cuenta?.saldo_pendiente || 0), 0)} />
+
         <div className="table-scroll">
           <table className="data-table">
             <thead>
@@ -249,7 +260,7 @@ export default function FinanzasCobrosReal() {
               </tr>
             </thead>
             <tbody>
-              {cuentasObras.map((item) => {
+              {cuentasFiltradas.map((item) => {
                 const c = item.cuenta || {};
                 const estaVencida = Boolean(c.esta_vencida && Number(c.saldo_pendiente) > 0);
                 const etiquetaEstado = estaVencida

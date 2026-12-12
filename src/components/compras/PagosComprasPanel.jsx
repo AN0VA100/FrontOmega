@@ -1,3 +1,4 @@
+import FiltrosCuenta, { coincideCuenta } from '../finanzas/FiltrosCuenta';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuthStore } from '../../stores/useAuthStore';
 import {
@@ -28,10 +29,16 @@ export default function PagosComprasPanel({ documentos = [] }) {
   const rolActual = sesion?.nombre_rol || sesion?.claims?.nombre_rol;
   const puedeGestionar = ['Administrador General', 'Administración'].includes(rolActual);
 
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const [filtroVence, setFiltroVence] = useState('');
   const opciones = useMemo(
-    () => documentos.filter((d) => ['Factura', 'Boleta'].includes(d.tipo_documento)),
-    [documentos]
+    () => documentos.filter((d) => ['Factura', 'Boleta'].includes(d.tipo_documento) && coincideCuenta(
+      { estado: d.estado_pago, saldo: d.saldo_pendiente, vencida: d.esta_vencido, vence: d.fecha_vencimiento },
+      filtroEstado, filtroVence,
+    )),
+    [documentos, filtroEstado, filtroVence]
   );
+  const saldoFiltrado = opciones.reduce((s, d) => s + Number(d.saldo_pendiente || 0), 0);
 
   const [id, setId] = useState('');
   const [buscarDocumento, setBuscarDocumento] = useState('');

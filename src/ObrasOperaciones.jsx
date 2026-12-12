@@ -1,3 +1,6 @@
+import ChecklistInspeccion, { checklistInicial } from "./components/obras/ChecklistInspeccion";
+import SolicitudesTerreno from "./components/obras/SolicitudesTerreno";
+import { sanearChecklist } from "./utils/sanitize";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { money } from "./data";
 import { apiClient } from "./services/apiClient";
@@ -202,6 +205,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
   const [firmaVersion, setFirmaVersion] = useState(0);
   const [rutaFoto, setRutaFoto] = useState("");
   const idempotenciaHojaRef = useRef(null);
+  const [checklist, setChecklist] = useState(checklistInicial);
 
   const actualizar = useCallback(async () => {
     setCargando(true);
@@ -459,10 +463,12 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
         ruta_fotografia: url || null,
         firma_canvas_base64: firma,
         estado_firma: true,
+        checklist: sanearChecklist(checklist),
       });
       idempotenciaHojaRef.current = null;
       setFirma("");
       setRutaFoto("");
+      setChecklist(checklistInicial());
       setFirmaVersion((v) => v + 1);
       setAviso("Hoja de servicio firmada y guardada correctamente.");
       await actualizar();
@@ -886,6 +892,14 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                 una foto para guardar la hoja.
               </span>
             </div>
+            <ChecklistInspeccion
+              items={checklist}
+              disabled={!!guardando}
+              onChange={(items) => {
+                setChecklist(items);
+                idempotenciaHojaRef.current = null;
+              }}
+            />
             <FirmaCliente
               key={`${obra.id}-${firmaVersion}`}
               firma={firma}
@@ -918,6 +932,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                   <th>Número</th>
                   <th>Fecha</th>
                   <th>Firma</th>
+                  <th>Checklist</th>
                   <th>Comprobante</th>
                 </tr>
               </thead>
@@ -927,6 +942,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
                     <td>#{h.id}</td>
                     <td>{fechaHora(h.fecha_servicio)}</td>
                     <td>{h.estado_firma ? "Firmada" : "Pendiente"}</td>
+                    <td>{h.checklist?.length ? `${h.checklist.filter((c) => c.realizado).length}/${h.checklist.length}` : "—"}</td>
                     <td>
                       <button
                         type="button"
@@ -944,6 +960,7 @@ export default function ObrasOperaciones({ obra, sesion, vista = "completa" }) {
           </div>
         )}
       </div>
+      {rol !== "Bodega/Logística" && <SolicitudesTerreno obraId={obra.id} />}
     </section>
   );
 }

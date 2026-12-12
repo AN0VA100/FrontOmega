@@ -6,6 +6,7 @@ import Users from './Users';
 import Technician from './Technician';
 import { login, getRoles, getUsers, listResult } from './api';
 import { useAuthStore } from "./stores/useAuthStore";
+import { apiClient } from './services/apiClient';
 import InventoryReal from "./InventoryReal";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import ObrasReal from "./ObrasReal";
@@ -21,7 +22,9 @@ const defaultUsersState = { users: [], roles: [], loading: false, loaded: false,
 
 function rolDesdeSesion(session) {
   const raw = session?.nombre_rol || session?.claims?.nombre_rol;
-  return raw ? (NORMALIZE_ROLE[raw] || "Consulta") : "Administrador General";
+  // Sin sesión se muestra el login; una sesión sin rol nunca obtiene privilegios.
+  if (!session) return "Administrador General";
+  return (raw && NORMALIZE_ROLE[raw]) || "Consulta";
 }
 
 export default function App() {
@@ -122,6 +125,13 @@ export default function App() {
 
   const logout = useCallback(
     (message) => {
+      const sesionActual = useAuthStore.getState().session;
+      if (sesionActual?.refresh && !message) {
+        // Revoca el refresh en el servidor; la salida local no depende de la respuesta.
+        apiClient.post('core/auth/logout/', { refresh: sesionActual.refresh }, {
+          headers: { Authorization: `Bearer ${sesionActual.access}` }, _retry: true,
+        }).catch(() => {});
+      }
       clearSession();
       setLogged(false);
       setDemo(seed());
